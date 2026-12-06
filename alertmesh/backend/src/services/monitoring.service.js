@@ -1,6 +1,8 @@
+
 const { performHealthCheck } = require("./health-check.service");
 const { saveMonitorCheck } = require("./monitor-check.service");
 const { completeMonitorClaim } = require("./monitor-claim.service");
+const { updateMonitorStatus } = require("./monitor-status.service");
 
 async function executeMonitorCheck(monitor) {
     const {
@@ -20,13 +22,24 @@ async function executeMonitorCheck(monitor) {
 
     const savedCheck = await saveMonitorCheck(id, checkResult);
 
-    const claimReleased = await completeMonitorClaim(id, monitor.claim_token);
+    const updatedMonitor = await updateMonitorStatus(
+        id,
+        checkResult.success
+    );
+
+    const claimReleased = await completeMonitorClaim(
+        id,
+        monitor.claim_token
+    );
 
     if (!claimReleased) {
         console.warn(`Monitor ${id}: claim ownership lost.`);
     }
 
-    return savedCheck;
+    return {
+        check: savedCheck,
+        monitor: updatedMonitor
+    };
 }
 
 module.exports = { executeMonitorCheck };
