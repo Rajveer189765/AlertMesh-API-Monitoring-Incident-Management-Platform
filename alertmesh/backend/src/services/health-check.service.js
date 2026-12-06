@@ -1,16 +1,57 @@
+const { fetch } = require("undici");
 
-async function performHealthCheck(url, expectedStatusCode = 200, timeoutMs = 5000, method = "GET") {
+const { validateMonitorUrl } = require("../utils/url-validator");
+const { createPinnedDispatcher } = require("../utils/pinned-dispatcher");
+
+async function performHealthCheck(
+    url,
+    expectedStatusCode = 200,
+    timeoutMs = 5000,
+    method = "GET"
+) {
     const startTime = performance.now();
 
+    let dispatcher;
+
     try {
+        // 1. Validate URL and resolve DNS
+        const validation = await validateMonitorUrl(url);
+
+        if (!validation.valid) {
+            return {
+                success: false,
+                statusCode: null,
+                responseTimeMs: Math.round(performance.now() - startTime),
+                errorType: validation.reason,
+                errorMessage: "Monitor URL validation failed"
+            };
+        }
+
+        // 2. Extract hostname from URL
+        const hostname = new URL(url).hostname
+            .toLowerCase()
+            .replace(/^\[|\]$/g, "");
+
+        // 3. Create DNS-pinned dispatcher
+        dispatcher = createPinnedDispatcher(
+            hostname,
+            validation.addresses
+        );
+
+        // 4. Perform HTTP request through Undici
         const response = await fetch(url, {
-            method: method,
-            signal: AbortSignal.timeout(timeoutMs)
+            method,
+            dispatcher,
+            signal: AbortSignal.timeout(timeoutMs),
+            redirect: "manual"
         });
 
-        const endTime = performance.now();
+        // 5. Measure response time
+        const responseTime = Math.round(performance.now() - startTime);
 
-        const responseTime = Math.round(endTime - startTime);
+        if (response.body) {
+            await response.body.cancel().catch(() => { });
+        }
 
         return {
             success: response.status === expectedStatusCode,
@@ -20,10 +61,10 @@ async function performHealthCheck(url, expectedStatusCode = 200, timeoutMs = 500
             errorMessage: null
         };
 
-    }
-
-    catch (error) {
-        const isTimeout = error.name === "TimeoutError";
+    } catch (error) {
+        const isTimeout =
+            error.name === "TimeoutError" ||
+            error.name === "AbortError";
 
         return {
             success: false,
@@ -34,8 +75,13 @@ async function performHealthCheck(url, expectedStatusCode = 200, timeoutMs = 500
                 ? `Request timed out after ${timeoutMs}ms`
                 : error.message
         };
-    }
 
+    } finally {
+        // 6. Release dispatcher resources
+        if (dispatcher) {
+            await dispatcher.close();
+        }
+    }
 }
 
 module.exports = { performHealthCheck };
