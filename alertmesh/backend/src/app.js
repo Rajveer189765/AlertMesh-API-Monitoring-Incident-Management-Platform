@@ -5,6 +5,8 @@ const app = express();
 const authRoutes = require("./routes/auth.routes");
 const cookieParser = require("cookie-parser");
 const monitorRoutes = require("./routes/monitor.routes");
+const incidentRoutes = require("./routes/incident.routes");
+
 app.use(cors({
     origin: "http://localhost:5173",
     credentials: true
@@ -15,6 +17,7 @@ app.use(cookieParser());
 
 app.use("/api/auth", authRoutes);
 app.use("/api/monitors", monitorRoutes);
+app.use("/api/incidents", incidentRoutes);
 
 app.get("/api/health", (req, res) => {
     res.json({
