@@ -1,0 +1,222 @@
+
+const pool = require("../config/db");
+
+const getIncidents = async (userId) => {
+    const result = await pool.query(
+        `SELECT i.*
+         FROM incidents i
+         WHERE EXISTS (
+             SELECT 1
+             FROM projects p
+             LEFT JOIN project_members pm
+                 ON pm.project_id = p.id
+                AND pm.user_id = $1
+             WHERE p.id = i.project_id
+               AND (p.owner_id = $1 OR pm.user_id = $1)
+         )
+         ORDER BY i.created_at DESC`,
+        [userId]
+    );
+
+    return result.rows;
+};
+
+const getIncidentById = async (userId, incidentId) => {
+    const incidentResult = await pool.query(
+        `SELECT i.*
+         FROM incidents i
+         WHERE i.id = $1
+           AND EXISTS (
+               SELECT 1
+               FROM projects p
+               LEFT JOIN project_members pm
+                   ON pm.project_id = p.id
+                  AND pm.user_id = $2
+               WHERE p.id = i.project_id
+                 AND (p.owner_id = $2 OR pm.user_id = $2)
+           )`,
+        [incidentId, userId]
+    );
+
+    if (incidentResult.rows.length === 0) {
+        const error = new Error("Incident not found");
+        error.statusCode = 404;
+        throw error;
+    }
+
+    const eventsResult = await pool.query(
+        `SELECT
+            ie.*,
+            u.name AS actor_name
+         FROM incident_events ie
+         LEFT JOIN users u ON u.id = ie.actor_user_id
+         WHERE ie.incident_id = $1
+         ORDER BY ie.created_at ASC`,
+        [incidentId]
+    );
+
+    return {
+        ...incidentResult.rows[0],
+        events: eventsResult.rows
+    };
+};
+
+const acknowledgeIncident = async (userId, incidentId) => {
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        const incidentResult = await client.query(
+            `SELECT i.*
+             FROM incidents i
+             WHERE i.id = $1
+               AND EXISTS (
+                   SELECT 1
+                   FROM projects p
+                   LEFT JOIN project_members pm
+                       ON pm.project_id = p.id
+                      AND pm.user_id = $2
+                   WHERE p.id = i.project_id
+                     AND (p.owner_id = $2 OR pm.user_id = $2)
+               )
+             FOR UPDATE`,
+            [incidentId, userId]
+        );
+
+        if (incidentResult.rows.length === 0) {
+            const error = new Error("Incident not found");
+            error.statusCode = 404;
+            throw error;
+        }
+
+        const incident = incidentResult.rows[0];
+
+        if (incident.status !== "OPEN") {
+            const error = new Error(
+                "Only open incidents can be acknowledged"
+            );
+            error.statusCode = 409;
+            throw error;
+        }
+
+        const updateResult = await client.query(
+            `UPDATE incidents
+             SET
+                status = 'ACKNOWLEDGED',
+                acknowledged_at = NOW(),
+                updated_at = NOW()
+             WHERE id = $1
+             RETURNING *`,
+            [incidentId]
+        );
+
+        await client.query(
+            `INSERT INTO incident_events (
+                incident_id,
+                actor_user_id,
+                event_type,
+                message
+             )
+             VALUES ($1, $2, 'ACKNOWLEDGED', $3)`,
+            [
+                incidentId,
+                userId,
+                "Incident acknowledged."
+            ]
+        );
+
+        await client.query("COMMIT");
+
+        return updateResult.rows[0];
+
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+};
+
+const resolveIncidentManually = async (userId, incidentId) => {
+    const client = await pool.connect();
+
+    try {
+        await client.query("BEGIN");
+
+        const incidentResult = await client.query(
+            `SELECT i.*
+             FROM incidents i
+             WHERE i.id = $1
+               AND EXISTS (
+                   SELECT 1
+                   FROM projects p
+                   LEFT JOIN project_members pm
+                       ON pm.project_id = p.id
+                      AND pm.user_id = $2
+                   WHERE p.id = i.project_id
+                     AND (p.owner_id = $2 OR pm.user_id = $2)
+               )
+             FOR UPDATE`,
+            [incidentId, userId]
+        );
+
+        if (incidentResult.rows.length === 0) {
+            const error = new Error("Incident not found");
+            error.statusCode = 404;
+            throw error;
+        }
+
+        const incident = incidentResult.rows[0];
+
+        if (!["OPEN", "ACKNOWLEDGED", "INVESTIGATING"].includes(incident.status)) {
+            const error = new Error("Incident is already resolved");
+            error.statusCode = 409;
+            throw error;
+        }
+
+        const updateResult = await client.query(
+            `UPDATE incidents
+             SET
+                status = 'RESOLVED',
+                resolved_at = NOW(),
+                resolved_by_user_id = $2,
+                updated_at = NOW()
+             WHERE id = $1
+             RETURNING *`,
+            [incidentId, userId]
+        );
+
+        await client.query(
+            `INSERT INTO incident_events (
+                incident_id,
+                actor_user_id,
+                event_type,
+                message
+             )
+             VALUES ($1, $2, 'RESOLVED', $3)`,
+            [
+                incidentId,
+                userId,
+                "Incident manually resolved."
+            ]
+        );
+
+        await client.query("COMMIT");
+
+        return updateResult.rows[0];
+
+    } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+    } finally {
+        client.release();
+    }
+};
+
+module.exports = {
+    getIncidents,
+    getIncidentById,
+    acknowledgeIncident,
+    resolveIncidentManually
+};
