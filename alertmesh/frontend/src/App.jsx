@@ -3,7 +3,10 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import ProtectedRoute from "./components/layout/ProtectedRoute";
-
+import Monitors from "./pages/Monitors";
+import MonitorDetails from "./pages/MonitorDetails";
+import Incidents from "./pages/Incidents";
+import IncidentDetails from "./pages/IncidentDetails";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Dashboard from "./pages/Dashboard";
@@ -44,6 +47,10 @@ const AppRoutes = () => (
 
         <Route element={<ProtectedRoute />}>
             <Route path="/" element={<Dashboard />} />
+            <Route path="/monitors" element={<Monitors />} />
+            <Route path="/monitors/:monitorId" element={<MonitorDetails />} />
+            <Route path="/incidents" element={<Incidents />} />
+            <Route path="/incidents/:incidentId" element={<IncidentDetails />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />
