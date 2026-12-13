@@ -6,6 +6,7 @@ const authRoutes = require("./routes/auth.routes");
 const cookieParser = require("cookie-parser");
 const monitorRoutes = require("./routes/monitor.routes");
 const incidentRoutes = require("./routes/incident.routes");
+const projectRoutes = require("./routes/project.routes");
 
 app.use(cors({
     origin: "http://localhost:5174",
@@ -16,6 +17,7 @@ app.use(express.json());
 app.use(cookieParser());
 
 app.use("/api/auth", authRoutes);
+app.use("/api/projects", projectRoutes);
 app.use("/api/monitors", monitorRoutes);
 app.use("/api/incidents", incidentRoutes);
 
