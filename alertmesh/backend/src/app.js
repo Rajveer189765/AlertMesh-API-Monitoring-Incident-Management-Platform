@@ -10,7 +10,7 @@ const projectRoutes = require("./routes/project.routes");
 const serviceRoutes = require("./routes/service.routes");
 
 app.use(cors({
-    origin: "http://localhost:5174",
+    origin: "http://localhost:5173",
     credentials: true
 }));
 

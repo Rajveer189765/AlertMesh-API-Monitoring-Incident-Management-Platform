@@ -5,7 +5,8 @@ import {
     Activity,
     AlertTriangle,
     Settings,
-    ShieldCheck
+    ShieldCheck,
+    FolderKanban
 } from "lucide-react";
 
 const Sidebar = () => {
@@ -25,7 +26,12 @@ const Sidebar = () => {
             label: "Incidents",
             path: "/incidents",
             icon: AlertTriangle
-        }
+        },
+        {
+            label: "Projects",
+            path: "/projects",
+            icon: FolderKanban
+        },
     ];
 
     return (
