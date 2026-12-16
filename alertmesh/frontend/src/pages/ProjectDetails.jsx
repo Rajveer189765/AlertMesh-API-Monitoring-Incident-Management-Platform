@@ -9,7 +9,9 @@ import {
     RefreshCw,
     Clock,
     Plus,
-    X
+    X,
+    Pencil,
+    Trash2
 } from "lucide-react";
 
 import api from "../services/api";
@@ -38,22 +40,26 @@ const ProjectDetails = () => {
     const [error, setError] = useState("");
     const [servicesError, setServicesError] = useState("");
 
-    // Add service form state
+    // Create/edit form state
     const [showServiceForm, setShowServiceForm] = useState(false);
+    const [editingService, setEditingService] = useState(null);
+
     const [serviceName, setServiceName] = useState("");
     const [serviceDescription, setServiceDescription] = useState("");
 
-    const [creatingService, setCreatingService] = useState(false);
+    const [savingService, setSavingService] = useState(false);
     const [createError, setCreateError] = useState("");
 
-    // Fetch project information
+    // Delete state
+    const [deletingServiceId, setDeletingServiceId] = useState(null);
+    const [deleteError, setDeleteError] = useState("");
+
     const fetchProject = async () => {
         try {
             setLoading(true);
             setError("");
 
             const response = await api.get(`/projects/${projectId}`);
-
             setProject(response.data.project);
         } catch (err) {
             console.error("Project fetch error:", err);
@@ -67,7 +73,6 @@ const ProjectDetails = () => {
         }
     };
 
-    // Fetch services belonging to the project
     const fetchServices = async () => {
         try {
             setServicesLoading(true);
@@ -95,10 +100,37 @@ const ProjectDetails = () => {
         fetchServices();
     }, [projectId]);
 
-    // Create a new service
-    const handleCreateService = async (e) => {
-        e.preventDefault();
+    // Open form for creating a service
+    const openCreateForm = () => {
+        setEditingService(null);
+        setServiceName("");
+        setServiceDescription("");
+        setCreateError("");
+        setShowServiceForm(true);
+    };
 
+    // Open form with existing service information
+    const openEditForm = (service) => {
+        setEditingService(service);
+        setServiceName(service.name);
+        setServiceDescription(service.description || "");
+        setCreateError("");
+        setShowServiceForm(true);
+    };
+
+    const closeServiceForm = () => {
+        if (savingService) return;
+
+        setShowServiceForm(false);
+        setEditingService(null);
+        setServiceName("");
+        setServiceDescription("");
+        setCreateError("");
+    };
+
+    // Create or update a service
+    const handleSaveService = async (e) => {
+        e.preventDefault();
         setCreateError("");
 
         if (!serviceName.trim()) {
@@ -106,34 +138,67 @@ const ProjectDetails = () => {
             return;
         }
 
+        const serviceData = {
+            name: serviceName.trim(),
+            description: serviceDescription.trim()
+        };
+
         try {
-            setCreatingService(true);
+            setSavingService(true);
 
-            await api.post(
-                `/projects/${projectId}/services`,
-                {
-                    name: serviceName.trim(),
-                    description: serviceDescription.trim()
-                }
-            );
+            if (editingService) {
+                await api.patch(
+                    `/services/${editingService.id}`,
+                    serviceData
+                );
+            } else {
+                await api.post(
+                    `/projects/${projectId}/services`,
+                    serviceData
+                );
+            }
 
-            // Reset form
+            setShowServiceForm(false);
+            setEditingService(null);
             setServiceName("");
             setServiceDescription("");
-            setShowServiceForm(false);
 
-            // Fetch updated services
             await fetchServices();
-
         } catch (err) {
-            console.error("Create service error:", err);
+            console.error("Save service error:", err);
 
             setCreateError(
                 err.response?.data?.message ||
-                "Unable to create service. Please try again."
+                "Unable to save service. Please try again."
             );
         } finally {
-            setCreatingService(false);
+            setSavingService(false);
+        }
+    };
+
+    // Delete a service
+    const handleDeleteService = async (service) => {
+        const confirmed = window.confirm(
+            `Are you sure you want to delete "${service.name}"? This action cannot be undone.`
+        );
+
+        if (!confirmed) return;
+
+        setDeletingServiceId(service.id);
+        setDeleteError("");
+
+        try {
+            await api.delete(`/services/${service.id}`);
+            await fetchServices();
+        } catch (err) {
+            console.error("Delete service error:", err);
+
+            setDeleteError(
+                err.response?.data?.message ||
+                "Unable to delete service. Please try again."
+            );
+        } finally {
+            setDeletingServiceId(null);
         }
     };
 
@@ -165,9 +230,7 @@ const ProjectDetails = () => {
 
                     ) : error ? (
 
-                        <div className="dashboard-error">
-                            {error}
-                        </div>
+                        <div className="dashboard-error">{error}</div>
 
                     ) : project ? (
 
@@ -250,10 +313,7 @@ const ProjectDetails = () => {
 
                                         <button
                                             className="add-service-button"
-                                            onClick={() => {
-                                                setCreateError("");
-                                                setShowServiceForm(true);
-                                            }}
+                                            onClick={openCreateForm}
                                         >
                                             <Plus size={17} />
                                             Add Service
@@ -263,7 +323,7 @@ const ProjectDetails = () => {
 
                                 </div>
 
-                                {/* ADD SERVICE FORM */}
+                                {/* CREATE / EDIT SERVICE FORM */}
 
                                 {showServiceForm && (
 
@@ -274,27 +334,31 @@ const ProjectDetails = () => {
                                             <div className="service-form-header">
 
                                                 <div>
-                                                    <h3>Create Service</h3>
+                                                    <h3>
+                                                        {editingService
+                                                            ? "Edit Service"
+                                                            : "Create Service"}
+                                                    </h3>
+
                                                     <p>
-                                                        Add a service to this project.
+                                                        {editingService
+                                                            ? "Update your service information."
+                                                            : "Add a service to this project."}
                                                     </p>
                                                 </div>
 
                                                 <button
                                                     type="button"
                                                     className="service-close-button"
-                                                    onClick={() => {
-                                                        setShowServiceForm(false);
-                                                        setCreateError("");
-                                                    }}
-                                                    disabled={creatingService}
+                                                    onClick={closeServiceForm}
+                                                    disabled={savingService}
                                                 >
                                                     <X size={20} />
                                                 </button>
 
                                             </div>
 
-                                            <form onSubmit={handleCreateService}>
+                                            <form onSubmit={handleSaveService}>
 
                                                 <div className="service-form-group">
 
@@ -346,11 +410,8 @@ const ProjectDetails = () => {
                                                     <button
                                                         type="button"
                                                         className="service-cancel-button"
-                                                        onClick={() => {
-                                                            setShowServiceForm(false);
-                                                            setCreateError("");
-                                                        }}
-                                                        disabled={creatingService}
+                                                        onClick={closeServiceForm}
+                                                        disabled={savingService}
                                                     >
                                                         Cancel
                                                     </button>
@@ -358,20 +419,21 @@ const ProjectDetails = () => {
                                                     <button
                                                         type="submit"
                                                         className="add-service-button"
-                                                        disabled={creatingService}
+                                                        disabled={savingService}
                                                     >
-                                                        {creatingService ? (
+                                                        {savingService ? (
                                                             <>
                                                                 <RefreshCw
                                                                     size={16}
                                                                     className="spin"
                                                                 />
-                                                                Creating...
+                                                                Saving...
                                                             </>
                                                         ) : (
                                                             <>
-                                                                <Plus size={16} />
-                                                                Create Service
+                                                                {editingService
+                                                                    ? "Save Changes"
+                                                                    : "Create Service"}
                                                             </>
                                                         )}
                                                     </button>
@@ -384,6 +446,14 @@ const ProjectDetails = () => {
 
                                     </div>
 
+                                )}
+
+                                {/* DELETE ERROR */}
+
+                                {deleteError && (
+                                    <div className="service-form-error service-delete-error">
+                                        {deleteError}
+                                    </div>
                                 )}
 
                                 {/* SERVICES LIST */}
@@ -443,6 +513,40 @@ const ProjectDetails = () => {
                                                 <div className="service-card-footer">
                                                     Created:{" "}
                                                     {formatDate(service.created_at)}
+                                                </div>
+
+                                                <div className="service-card-actions">
+
+                                                    <button
+                                                        className="service-edit-button"
+                                                        onClick={() =>
+                                                            openEditForm(service)
+                                                        }
+                                                    >
+                                                        <Pencil size={14} />
+                                                        Edit
+                                                    </button>
+
+                                                    <button
+                                                        className="service-delete-button"
+                                                        onClick={() =>
+                                                            handleDeleteService(service)
+                                                        }
+                                                        disabled={
+                                                            deletingServiceId === service.id
+                                                        }
+                                                    >
+                                                        {deletingServiceId === service.id ? (
+                                                            <RefreshCw
+                                                                size={14}
+                                                                className="spin"
+                                                            />
+                                                        ) : (
+                                                            <Trash2 size={14} />
+                                                        )}
+                                                        Delete
+                                                    </button>
+
                                                 </div>
 
                                             </article>

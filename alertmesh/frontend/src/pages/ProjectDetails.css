@@ -146,10 +146,7 @@
 
 .services-grid {
     display: grid;
-    grid-template-columns: repeat(
-        auto-fill,
-        minmax(250px, 1fr)
-    );
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
     gap: 18px;
 }
 
@@ -199,6 +196,50 @@
     font-size: 12px;
 }
 
+.service-card-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+.service-edit-button,
+.service-delete-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 8px 12px;
+    border-radius: 7px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: 0.2s ease;
+}
+
+.service-edit-button {
+    border: 1px solid #334155;
+    background: #1e293b;
+    color: #cbd5e1;
+}
+
+.service-edit-button:hover {
+    background: #334155;
+}
+
+.service-delete-button {
+    border: 1px solid rgba(248, 113, 113, 0.3);
+    background: rgba(248, 113, 113, 0.08);
+    color: #fca5a5;
+}
+
+.service-delete-button:hover:not(:disabled) {
+    background: rgba(248, 113, 113, 0.18);
+}
+
+.service-delete-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
 .services-empty-state {
     padding: 45px 20px;
     background: #111c30;
@@ -222,7 +263,7 @@
     font-size: 14px;
 }
 
-/* Add service modal */
+/* Create / edit modal */
 
 .service-form-overlay {
     position: fixed;
@@ -327,6 +368,10 @@
     background: rgba(248, 113, 113, 0.08);
     color: #fca5a5;
     font-size: 13px;
+}
+
+.service-delete-error {
+    margin-bottom: 18px;
 }
 
 .service-form-actions {
