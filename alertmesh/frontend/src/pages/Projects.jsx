@@ -1,5 +1,11 @@
 
-import { useCallback, useEffect, useState } from "react";
+import {
+    useCallback,
+    useEffect,
+    useState
+} from "react";
+
+import { useNavigate } from "react-router-dom";
 import {
     FolderKanban,
     Plus,
@@ -17,6 +23,7 @@ import "./Dashboard.css";
 import "./Projects.css";
 
 const Projects = () => {
+    const navigate = useNavigate();
     const [projects, setProjects] = useState([]);
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
@@ -239,6 +246,13 @@ const Projects = () => {
                                         {project.description ||
                                             "No description provided."}
                                     </p>
+
+                                    <button
+                                        className="project-create-button"
+                                        onClick={() => navigate(`/projects/${project.id}`)}
+                                    >
+                                        View Project
+                                    </button>
 
                                     <div className="project-card-footer">
                                         <span>

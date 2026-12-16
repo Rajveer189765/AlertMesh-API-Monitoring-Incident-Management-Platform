@@ -11,6 +11,7 @@ import Login from "./pages/Login";
 import Register from "./pages/Register";
 import Dashboard from "./pages/Dashboard";
 import Projects from "./pages/Projects";
+import ProjectDetails from "./pages/ProjectDetails";
 import "./App.css";
 
 const PublicRoute = ({ children }) => {
@@ -48,6 +49,7 @@ const AppRoutes = () => (
         <Route element={<ProtectedRoute />}>
             <Route path="/" element={<Dashboard />} />
             <Route path="/projects" element={<Projects />} />
+            <Route path="/projects/:projectId" element={<ProjectDetails />} />
             <Route path="/monitors" element={<Monitors />} />
             <Route path="/monitors/:monitorId" element={<MonitorDetails />} />
             <Route path="/incidents" element={<Incidents />} />
