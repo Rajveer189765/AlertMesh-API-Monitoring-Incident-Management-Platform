@@ -1,39 +1,40 @@
+
 const net = require("node:net");
 const dns = require("node:dns/promises");
 
+function isLocalMonitoringEnabled() {
+    return (
+        process.env.NODE_ENV === "development" &&
+        process.env.ALLOW_LOCAL_MONITORING === "true"
+    );
+}
+
+function isLoopbackIPv4(ip) {
+    return ip === "127.0.0.1";
+}
+
+function isLoopbackIPv6(ip) {
+    return ip.toLowerCase() === "::1";
+}
+
 function isPrivateIPv4(ip) {
     const parts = ip.split(".").map(Number);
-
     const [a, b] = parts;
 
-    // 10.0.0.0/8
     if (a === 10) return true;
-
-    // 172.16.0.0/12
     if (a === 172 && b >= 16 && b <= 31) return true;
-
-    // 192.168.0.0/16
     if (a === 192 && b === 168) return true;
-
-    // 169.254.0.0/16 (link-local)
     if (a === 169 && b === 254) return true;
-
-    // 127.0.0.0/8 (loopback)
     if (a === 127) return true;
 
     return false;
 }
 
-
 function isPrivateIPv6(ip) {
     const normalizedIp = ip.toLowerCase();
 
-    // IPv6 loopback
-    if (normalizedIp === "::1") {
-        return true;
-    }
+    if (normalizedIp === "::1") return true;
 
-    // Expand compressed IPv6 notation
     const halves = normalizedIp.split("::");
 
     if (halves.length > 2) return false;
@@ -55,21 +56,53 @@ function isPrivateIPv6(ip) {
 
     const first = parseInt(groups[0], 16);
 
-    // fc00::/7
     const uniqueLocal = (first & 0xfe00) === 0xfc00;
-
-    // fe80::/10
     const linkLocal = (first & 0xffc0) === 0xfe80;
 
     return uniqueLocal || linkLocal;
 }
 
-async function validateResolvedHostname(hostname) {
+function isAllowedLoopbackAddress(address) {
+    const family = net.isIP(address);
+
+    if (family === 4) {
+        return isLoopbackIPv4(address);
+    }
+
+    if (family === 6) {
+        return isLoopbackIPv6(address);
+    }
+
+    return false;
+}
+
+async function validateResolvedHostname(hostname, allowLocal = false) {
     try {
-        // If the hostname is already an IP address, no DNS lookup is needed.
         const ipFamily = net.isIP(hostname);
 
+        // Direct IP address.
         if (ipFamily !== 0) {
+            const isLoopback = isAllowedLoopbackAddress(hostname);
+
+            if (isLoopback && !allowLocal) {
+                return {
+                    valid: false,
+                    reason: "BLOCKED_IP_ADDRESS",
+                    addresses: [hostname]
+                };
+            }
+
+            if (
+                isLoopback &&
+                allowLocal
+            ) {
+                return {
+                    valid: true,
+                    reason: null,
+                    addresses: [hostname]
+                };
+            }
+
             const isBlocked = ipFamily === 4
                 ? isPrivateIPv4(hostname)
                 : isPrivateIPv6(hostname);
@@ -81,7 +114,6 @@ async function validateResolvedHostname(hostname) {
             };
         }
 
-        // Resolve the domain into all its IP addresses.
         const results = await dns.lookup(hostname, {
             all: true,
             verbatim: true
@@ -95,7 +127,23 @@ async function validateResolvedHostname(hostname) {
             };
         }
 
-        // Reject the hostname if ANY resolved IP is blocked.
+        // When local monitoring is enabled, every resolved address
+        // must be loopback. Mixed or unexpected DNS results are rejected.
+        if (allowLocal) {
+            const allLoopback = results.every(result =>
+                isAllowedLoopbackAddress(result.address)
+            );
+
+            if (allLoopback) {
+                return {
+                    valid: true,
+                    reason: null,
+                    addresses: results.map(item => item.address)
+                };
+            }
+        }
+
+        // Reject any hostname resolving to a blocked address.
         for (const result of results) {
             const isBlocked = result.family === 4
                 ? isPrivateIPv4(result.address)
@@ -137,42 +185,54 @@ async function validateMonitorUrl(url) {
         };
     }
 
-    // 1. Protocol validation
-    const allowedProtocols = ["http:", "https:"];
-
-    if (!allowedProtocols.includes(parsedUrl.protocol)) {
+    if (!["http:", "https:"].includes(parsedUrl.protocol)) {
         return {
             valid: false,
             reason: "UNSUPPORTED_PROTOCOL"
         };
     }
 
-    // 2. Extract and normalize hostname
+    // Reject credentials embedded in monitor URLs.
+    if (parsedUrl.username || parsedUrl.password) {
+        return {
+            valid: false,
+            reason: "INVALID_URL"
+        };
+    }
+
     const hostname = parsedUrl.hostname
         .toLowerCase()
         .replace(/^\[|\]$/g, "");
 
-    // 3. Block explicitly prohibited hostnames
-    const blockedHostnames = [
+    const localHosts = [
         "localhost",
-        "localhost.localdomain"
+        "localhost.localdomain",
+        "127.0.0.1",
+        "::1"
     ];
 
-    if (blockedHostnames.includes(hostname)) {
+    const isLocalHost = localHosts.includes(hostname);
+    const allowLocal = isLocalMonitoringEnabled();
+
+    // Local targets are always blocked outside explicitly enabled development.
+    if (isLocalHost && !allowLocal) {
         return {
             valid: false,
             reason: "BLOCKED_HOSTNAME"
         };
     }
 
-    // 4. Resolve DNS and validate every IP address
-    const dnsValidation = await validateResolvedHostname(hostname);
+    // Do not allow arbitrary hostnames that resolve to loopback,
+    // even when development localhost monitoring is enabled.
+    const dnsValidation = await validateResolvedHostname(
+        hostname,
+        isLocalHost && allowLocal
+    );
 
     if (!dnsValidation.valid) {
         return dnsValidation;
     }
 
-    // All checks passed
     return {
         valid: true,
         reason: null,
@@ -180,4 +240,7 @@ async function validateMonitorUrl(url) {
     };
 }
 
-module.exports = { validateMonitorUrl, validateResolvedHostname };
+module.exports = {
+    validateMonitorUrl,
+    validateResolvedHostname
+};
