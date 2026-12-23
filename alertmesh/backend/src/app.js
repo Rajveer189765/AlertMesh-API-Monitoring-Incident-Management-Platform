@@ -1,13 +1,18 @@
+
 const express = require("express");
 const cors = require("cors");
-const pool = require("./config/db");
-const app = express();
-const authRoutes = require("./routes/auth.routes");
 const cookieParser = require("cookie-parser");
+
+const pool = require("./config/db");
+
+const authRoutes = require("./routes/auth.routes");
 const monitorRoutes = require("./routes/monitor.routes");
 const incidentRoutes = require("./routes/incident.routes");
 const projectRoutes = require("./routes/project.routes");
 const serviceRoutes = require("./routes/service.routes");
+const notificationRoutes = require("./routes/notification.routes");
+
+const app = express();
 
 app.use(cors({
     origin: "http://localhost:5173",
@@ -22,6 +27,7 @@ app.use("/api/projects", projectRoutes);
 app.use("/api/services", serviceRoutes);
 app.use("/api/monitors", monitorRoutes);
 app.use("/api/incidents", incidentRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 app.get("/api/health", (req, res) => {
     res.json({
@@ -48,6 +54,5 @@ app.get("/api/health/db", async (req, res) => {
         });
     }
 });
-
 
 module.exports = app;
