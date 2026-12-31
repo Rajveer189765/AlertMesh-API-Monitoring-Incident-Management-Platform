@@ -3,6 +3,15 @@ const { fetch } = require("undici");
 const { validateMonitorUrl } = require("../utils/url-validator");
 const { createPinnedDispatcher } = require("../utils/pinned-dispatcher");
 
+// Rejects when the signal does. Needed for DNS lookups, which cannot be
+// cancelled; a late answer is ignored.
+function beforeDeadline(promise, signal) {
+    return new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        promise.then(resolve, reject);
+    });
+}
+
 async function performHealthCheck(
     url,
     expectedStatusCode = 200,
@@ -11,11 +20,14 @@ async function performHealthCheck(
 ) {
     const startTime = performance.now();
 
+    // One limit for the whole check: DNS, connection and response.
+    const signal = AbortSignal.timeout(timeoutMs);
+
     let dispatcher;
 
     try {
         // 1. Validate URL and resolve DNS
-        const validation = await validateMonitorUrl(url);
+        const validation = await beforeDeadline(validateMonitorUrl(url), signal);
 
         if (!validation.valid) {
             return {
@@ -35,14 +47,15 @@ async function performHealthCheck(
         // 3. Create DNS-pinned dispatcher
         dispatcher = createPinnedDispatcher(
             hostname,
-            validation.addresses
+            validation.addresses,
+            signal
         );
 
         // 4. Perform HTTP request through Undici
         const response = await fetch(url, {
             method,
             dispatcher,
-            signal: AbortSignal.timeout(timeoutMs),
+            signal,
             redirect: "manual"
         });
 
@@ -88,9 +101,10 @@ async function performHealthCheck(
         };
 
     } finally {
-        // 6. Release dispatcher resources
+        // 6. Release dispatcher resources. close() would wait for a
+        // connection attempt that is still running, past the deadline.
         if (dispatcher) {
-            await dispatcher.close();
+            await dispatcher.destroy();
         }
     }
 }

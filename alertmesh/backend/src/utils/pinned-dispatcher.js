@@ -1,7 +1,8 @@
 const net = require("node:net");
 const { Agent, buildConnector } = require("undici");
 
-function createPinnedDispatcher(hostname, validatedAddresses) {
+// signal: optional, closes connections that are still being opened when aborted.
+function createPinnedDispatcher(hostname, validatedAddresses, signal) {
     if (!Array.isArray(validatedAddresses) || validatedAddresses.length === 0) {
         throw new Error("No validated IP addresses provided");
     }
@@ -76,7 +77,8 @@ function createPinnedDispatcher(hostname, validatedAddresses) {
     // Last check, on the real connection and before any request is sent. It
     // also covers URLs with an IP address, which never use the lookup above.
     function connect(options, callback) {
-        return openConnection(options, (error, socket) => {
+        const pending = openConnection(options, (error, socket) => {
+            signal?.removeEventListener("abort", stop);
             if (error) return callback(error);
 
             const address = socket.remoteAddress;
@@ -101,6 +103,11 @@ function createPinnedDispatcher(hostname, validatedAddresses) {
 
             return callback(failure);
         });
+
+        const stop = () => pending.destroy(signal.reason);
+        signal?.addEventListener("abort", stop, { once: true });
+
+        return pending;
     }
 
     return new Agent({ connect });
