@@ -120,4 +120,26 @@ async function createMonitor(pool, ownerId, overrides = {}) {
     };
 }
 
-module.exports = { startTestApp, createUser, createMonitor };
+// Claims the monitor and saves a result, like a worker, but without a request.
+async function saveResult(pool, monitorId, success) {
+    const { saveCheckResult } = require("../../src/services/monitoring.service");
+
+    const claimed = await pool.query(
+        `UPDATE monitors
+         SET claim_token = gen_random_uuid(),
+             claim_expires_at = NOW() + INTERVAL '2 minutes'
+         WHERE id = $1
+         RETURNING *`,
+        [monitorId]
+    );
+
+    return saveCheckResult(claimed.rows[0], {
+        success,
+        statusCode: success ? 200 : 503,
+        responseTimeMs: 1,
+        errorType: null,
+        errorMessage: null
+    });
+}
+
+module.exports = { startTestApp, createUser, createMonitor, saveResult };

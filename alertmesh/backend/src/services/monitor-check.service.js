@@ -1,7 +1,5 @@
 
-const pool = require("../config/db");
-
-async function saveMonitorCheck(monitorId, checkResult) {
+async function saveMonitorCheck(client, monitorId, checkResult) {
     const {
         success,
         statusCode,
@@ -32,7 +30,7 @@ async function saveMonitorCheck(monitorId, checkResult) {
         errorMessage
     ];
 
-    const result = await pool.query(query, values);
+    const result = await client.query(query, values);
 
     return result.rows[0];
 }

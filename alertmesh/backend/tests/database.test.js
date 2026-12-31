@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { after, before, describe, test } = require("node:test");
 const { Client } = require("pg");
 
-const { createMonitor, createUser, startTestApp } = require("./helpers/app");
+const { createMonitor, createUser, saveResult, startTestApp } = require("./helpers/app");
 
 describe("database resilience", () => {
     let app;
@@ -257,9 +257,9 @@ describe("database resilience", () => {
                     .resolveIncidentManually(UNKNOWN_ID, UNKNOWN_ID)],
             ["claimDueMonitors", "monitors", () =>
                 require("../src/services/monitor-claim.service").claimDueMonitors()],
-            ["updateMonitorStatus", "monitors", () =>
-                require("../src/services/monitor-status.service")
-                    .updateMonitorStatus(UNKNOWN_ID, true)],
+            ["saveCheckResult", "monitors", () =>
+                require("../src/services/monitoring.service")
+                    .saveCheckResult({ id: UNKNOWN_ID }, { success: true })],
             ["createProject", "projects", () =>
                 require("../src/services/project.service")
                     .createProject(UNKNOWN_ID, { name: "Project", timezone: "UTC" })]
@@ -302,7 +302,6 @@ describe("database resilience", () => {
         }
 
         test("no email is processed when the status change is not saved", async (context) => {
-            const { updateMonitorStatus } = require("../src/services/monitor-status.service");
             const owner = await createUser(pool, "owner");
             const monitor = await createMonitor(pool, owner.id, { failureThreshold: 1 });
 
@@ -318,7 +317,7 @@ describe("database resilience", () => {
             );
 
             const queries = context.mock.method(pool, "query");
-            await assert.rejects(updateMonitorStatus(monitor.id, false), /commit rejected/);
+            await assert.rejects(saveResult(pool, monitor.id, false), /commit rejected/);
 
             const emailQueries = queries.mock.calls.filter((call) =>
                 /notifications/.test(call.arguments[0])

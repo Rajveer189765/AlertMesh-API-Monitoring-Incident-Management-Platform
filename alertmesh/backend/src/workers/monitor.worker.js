@@ -23,8 +23,11 @@ async function runWorker() {
 
                 results.forEach((result, index) => {
                     if (result.status === "fulfilled") {
+                        const { discarded } = result.value;
+
                         console.log(
-                            `Monitor ${monitors[index].id}: check completed`
+                            `Monitor ${monitors[index].id}: ` +
+                            (discarded ? `result discarded, ${discarded}` : "check completed")
                         );
                     } else {
                         console.error(

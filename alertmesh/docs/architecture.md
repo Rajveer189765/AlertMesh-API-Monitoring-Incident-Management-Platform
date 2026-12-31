@@ -31,8 +31,14 @@ The worker repeats this loop, with a 5-second pause:
    addresses, and send the request without following redirects. Only public
    addresses are allowed. The API runs the same validation when a monitor is
    saved, but this one decides, because DNS can change.
-3. Save the result in `monitor_checks` and update the monitor's counters.
-4. Release the claim, which also sets `last_checked_at`.
+   `timeout_ms` limits all of this together, including the DNS lookup.
+3. In one transaction: lock the monitor, verify the claim, save the result in
+   `monitor_checks`, update the counters and the incident, and release the claim,
+   which also sets `last_checked_at`.
+
+A result is discarded if the claim was lost or has expired, or if the monitor was
+deleted, disabled, or had its URL, method, expected status or timeout edited
+during the check. If saving fails, the lease delays the next attempt.
 
 A check succeeds only if the status code equals the expected one.
 
@@ -46,8 +52,9 @@ A check succeeds only if the status code equals the expected one.
 | User resolves | Incident `RESOLVED` |
 
 Automatic changes, their timeline event and their notification rows are saved in
-one transaction. Emails are sent after it commits, once, without retries. The
-frontend asks for new in-app notifications every 30 seconds.
+the same transaction as the check result. Emails are sent after it commits,
+once, without retries. The frontend asks for new in-app notifications every 30
+seconds.
 
 ## Defined in the schema but not used yet
 
