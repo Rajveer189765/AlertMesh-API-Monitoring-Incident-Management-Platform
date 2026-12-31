@@ -41,7 +41,7 @@ return 404, so their existence is not revealed.
 |---|---|---|
 | `serviceId` | UUID, only when creating | required |
 | `name` | 1-100 characters | required |
-| `url` | up to 2048 characters | required |
+| `url` | public `http` or `https` address, up to 2048 characters, no credentials | required |
 | `method` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` | `GET` |
 | `expectedStatusCode` | 100-599 | 200 |
 | `timeoutMs` | 1-60000 | 5000 |

@@ -1,3 +1,4 @@
+const dns = require("node:dns/promises");
 const jwt = require("jsonwebtoken");
 
 const { createTestDatabase } = require("./database");
@@ -24,6 +25,9 @@ async function startTestApp() {
     for (const name of Object.keys(process.env)) {
         if (name.startsWith("SMTP_")) delete process.env[name];
     }
+
+    // Saving a monitor looks up its host. Tests never ask a real DNS server.
+    dns.lookup = async () => [{ address: "8.8.8.8", family: 4 }];
 
     const pool = require("../../src/config/db");
     const app = require("../../src/app");

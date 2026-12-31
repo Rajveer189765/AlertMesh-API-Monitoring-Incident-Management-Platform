@@ -1,4 +1,29 @@
 const pool = require("../config/db");
+const { validateMonitorUrl } = require("../utils/url-validator");
+
+const PRIVATE_URL_MESSAGE =
+    "This URL points to a private or reserved address, which cannot be monitored";
+
+const URL_MESSAGES = {
+    INVALID_URL: "Enter a valid URL",
+    UNSUPPORTED_PROTOCOL: "The URL must start with http:// or https://",
+    URL_CONTAINS_CREDENTIALS: "The URL must not contain a username or password",
+    BLOCKED_HOSTNAME: PRIVATE_URL_MESSAGE,
+    BLOCKED_IP_ADDRESS: PRIVATE_URL_MESSAGE
+};
+
+// Gives early feedback only: DNS can change, so every check validates again.
+// That is also why a host that does not resolve right now can be saved.
+const assertUrlAllowed = async (url) => {
+    const { valid, reason } = await validateMonitorUrl(url);
+
+    if (valid || reason === "DNS_RESOLUTION_FAILED") return;
+
+    const error = new Error("Invalid monitor data");
+    error.statusCode = 400;
+    error.errors = [{ field: "url", message: URL_MESSAGES[reason] }];
+    throw error;
+};
 
 const createMonitor = async (userId, monitorData) => {
     const {
@@ -32,6 +57,8 @@ const createMonitor = async (userId, monitorData) => {
         error.statusCode = 404;
         throw error;
     }
+
+    await assertUrlAllowed(url);
 
     const result = await pool.query(
         `INSERT INTO monitors (
@@ -142,6 +169,8 @@ const updateMonitor = async (userId, monitorId, monitorData) => {
         error.statusCode = 404;
         throw error;
     }
+
+    if (url !== undefined) await assertUrlAllowed(url);
 
     const result = await pool.query(
         `UPDATE monitors

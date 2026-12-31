@@ -27,8 +27,10 @@ The worker repeats this loop, with a 5-second pause:
 
 1. Claim up to 10 due monitors with `FOR UPDATE SKIP LOCKED`, a 2-minute lease
    and a random claim token. Several workers can run without overlapping.
-2. Validate each URL, connect only to the validated IP addresses, and send the
-   request without following redirects.
+2. Validate each URL and every DNS answer, connect only to the validated IP
+   addresses, and send the request without following redirects. Only public
+   addresses are allowed. The API runs the same validation when a monitor is
+   saved, but this one decides, because DNS can change.
 3. Save the result in `monitor_checks` and update the monitor's counters.
 4. Release the claim, which also sets `last_checked_at`.
 

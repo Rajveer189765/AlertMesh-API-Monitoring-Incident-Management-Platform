@@ -34,6 +34,14 @@ const create = async (req, res) => {
             });
         }
 
+        if (error.statusCode === 400) {
+            return res.status(400).json({
+                success: false,
+                message: error.message,
+                errors: error.errors
+            });
+        }
+
         console.error("Create monitor error:", error);
 
         return res.status(500).json({
@@ -123,6 +131,14 @@ const update = async (req, res) => {
             return res.status(404).json({
                 success: false,
                 message: error.message
+            });
+        }
+
+        if (error.statusCode === 400) {
+            return res.status(400).json({
+                success: false,
+                message: error.message,
+                errors: error.errors
             });
         }
 
