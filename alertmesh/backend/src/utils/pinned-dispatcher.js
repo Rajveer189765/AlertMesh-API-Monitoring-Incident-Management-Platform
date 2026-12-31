@@ -1,5 +1,5 @@
 const net = require("node:net");
-const { Agent } = require("undici");
+const { Agent, buildConnector } = require("undici");
 
 function createPinnedDispatcher(hostname, validatedAddresses) {
     if (!Array.isArray(validatedAddresses) || validatedAddresses.length === 0) {
@@ -22,7 +22,12 @@ function createPinnedDispatcher(hostname, validatedAddresses) {
         throw new Error("No valid pinned IP addresses available");
     }
 
-    function pinnedLookup(requestedHostname, options, callback) {
+    function pinnedLookup(requestedHostname, options, done) {
+        // Answer later, like a real DNS lookup. Answering at once connects
+        // before undici has configured the socket, and on Windows the socket
+        // then never reports which address it reached.
+        const callback = (...result) => process.nextTick(done, ...result);
+
         const requested = requestedHostname
             .toLowerCase()
             .replace(/^\[|\]$/g, "");
@@ -60,11 +65,45 @@ function createPinnedDispatcher(hostname, validatedAddresses) {
         );
     }
 
-    return new Agent({
-        connect: {
-            lookup: pinnedLookup
-        }
+    const validated = new net.BlockList();
+
+    pinnedAddresses.forEach(({ address, family }) => {
+        validated.addAddress(address, family === 4 ? "ipv4" : "ipv6");
     });
+
+    const openConnection = buildConnector({ lookup: pinnedLookup });
+
+    // Last check, on the real connection and before any request is sent. It
+    // also covers URLs with an IP address, which never use the lookup above.
+    function connect(options, callback) {
+        return openConnection(options, (error, socket) => {
+            if (error) return callback(error);
+
+            const address = socket.remoteAddress;
+            const family = net.isIP(address || "");
+
+            if (
+                family !== 0 &&
+                validated.check(address, family === 4 ? "ipv4" : "ipv6")
+            ) {
+                return callback(null, socket);
+            }
+
+            socket.destroy();
+
+            // Without an address the connection has already been closed.
+            const failure = new Error(
+                family === 0
+                    ? "Connection closed before it could be verified"
+                    : "Connected to an address that was not validated"
+            );
+            failure.code = family === 0 ? "ECONNRESET" : "BLOCKED_IP_ADDRESS";
+
+            return callback(failure);
+        });
+    }
+
+    return new Agent({ connect });
 }
 
 module.exports = { createPinnedDispatcher };

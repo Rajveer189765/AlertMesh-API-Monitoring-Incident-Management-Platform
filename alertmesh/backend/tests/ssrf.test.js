@@ -320,6 +320,46 @@ describe("connections", () => {
         assert.equal(connections, 1);
     });
 
+    // The fake network reports addresses itself, so this uses a real socket.
+    test("a check by host name works over a real connection", async (context) => {
+        const previous = process.env.NODE_ENV;
+        process.env.NODE_ENV = "development";
+        process.env.ALLOW_LOCAL_MONITORING = "true";
+        context.after(() => {
+            if (previous === undefined) delete process.env.NODE_ENV;
+            else process.env.NODE_ENV = previous;
+            delete process.env.ALLOW_LOCAL_MONITORING;
+        });
+        answerDns(["127.0.0.1"]);
+
+        const result = await check("localhost", "/real");
+
+        assert.equal(result.success, true, result.errorMessage);
+        assert.deepEqual(requests, ["/real"]);
+    });
+
+    test("no request is sent if the socket reached another address", async () => {
+        answerDns([PUBLIC_IPV4]);
+
+        for (const [host, reached] of [
+            ["public.test", "10.0.0.5"],
+            ["public.test", "8.8.4.4"],
+            [PUBLIC_IPV4, "127.0.0.1"],
+            [`[${PUBLIC_IPV6}]`, "::1"]
+        ]) {
+            fakeNetwork({ reached });
+            const result = await check(host);
+            mock.restoreAll();
+            answerDns([PUBLIC_IPV4]);
+
+            assert.equal(result.success, false, `${host} -> ${reached}`);
+            assert.equal(result.errorType, "BLOCKED_IP_ADDRESS");
+        }
+
+        assert.ok(connections > 0);
+        assert.deepEqual(requests, []);
+    });
+
     test("redirects are reported but never followed", async () => {
         answerDns([PUBLIC_IPV4]);
         const asked = fakeNetwork();

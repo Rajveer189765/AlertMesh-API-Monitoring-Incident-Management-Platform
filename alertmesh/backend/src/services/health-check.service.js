@@ -66,6 +66,17 @@ async function performHealthCheck(
             error.name === "TimeoutError" ||
             error.name === "AbortError";
 
+        // Set by the pinned dispatcher; fetch wraps connection errors.
+        if (error.cause?.code === "BLOCKED_IP_ADDRESS") {
+            return {
+                success: false,
+                statusCode: null,
+                responseTimeMs: Math.round(performance.now() - startTime),
+                errorType: error.cause.code,
+                errorMessage: error.cause.message
+            };
+        }
+
         return {
             success: false,
             statusCode: null,
