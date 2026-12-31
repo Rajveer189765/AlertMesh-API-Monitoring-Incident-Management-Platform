@@ -6,7 +6,6 @@ import {
     AlertTriangle,
     CheckCircle2,
     Clock3,
-    ExternalLink,
     LogOut,
     RefreshCw,
     Server

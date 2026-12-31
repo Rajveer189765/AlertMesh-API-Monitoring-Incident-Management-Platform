@@ -398,7 +398,7 @@ const MonitorDetails = () => {
                                                 borderRadius: "8px",
                                                 color: "#fff"
                                             }}
-                                            formatter={(value, name, item) => {
+                                            formatter={(value, name) => {
                                                 if (name === "responseTime") {
                                                     return [
                                                         `${value} ms`,
