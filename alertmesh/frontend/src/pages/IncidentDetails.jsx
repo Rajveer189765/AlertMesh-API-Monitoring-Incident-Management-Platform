@@ -12,7 +12,7 @@ import {
     User,
     Activity,
     Check,
-    XCircle
+    Server
 } from "lucide-react";
 
 import api from "../services/api";
@@ -95,11 +95,26 @@ const IncidentDetails = () => {
         }
     }, [incidentId]);
 
+    // Initial fetch and automatic refresh every 30 seconds.
     useEffect(() => {
         fetchIncident(true);
+
+        const interval = setInterval(() => {
+            fetchIncident(false);
+        }, 30000);
+
+        return () => clearInterval(interval);
     }, [fetchIncident]);
 
     const handleIncidentAction = async (action) => {
+        if (action === "resolve") {
+            const confirmed = window.confirm(
+                "Are you sure you want to resolve this incident? This action will mark it as resolved."
+            );
+
+            if (!confirmed) return;
+        }
+
         const actionLabel =
             action === "acknowledge" ? "acknowledging" : "resolving";
 
@@ -311,24 +326,33 @@ const IncidentDetails = () => {
                                 </div>
 
                                 <div>
-                                    <span>Project ID</span>
+                                    <span>Project</span>
                                     <strong className="incident-metadata-value">
-                                        {incident.project_id || "Not available"}
+                                        {incident.project_name || incident.project_id || "Not available"}
                                     </strong>
                                 </div>
 
                                 <div>
-                                    <span>Monitor ID</span>
+                                    <span>Monitor</span>
                                     <strong className="incident-metadata-value">
-                                        {incident.monitor_id || "Not available"}
+                                        {incident.monitor_name || incident.monitor_id || "Not available"}
                                     </strong>
                                 </div>
+
+                                {incident.monitor_url && (
+                                    <div>
+                                        <span>Monitor URL</span>
+                                        <strong className="incident-metadata-value">
+                                            {incident.monitor_url}
+                                        </strong>
+                                    </div>
+                                )}
 
                                 <div>
                                     <span>Detected at</span>
-                                    <strong>{formatDate(
-                                        incident.detected_at || incident.created_at
-                                    )}</strong>
+                                    <strong>
+                                        {formatDate(incident.detected_at || incident.created_at)}
+                                    </strong>
                                 </div>
 
                                 <div>
@@ -385,44 +409,55 @@ const IncidentDetails = () => {
                             <div className="incident-empty-state">
                                 <Clock3 size={32} />
                                 <h3>No events recorded</h3>
-                                <p>
-                                    Incident activity will appear here.
-                                </p>
+                                <p>Incident activity will appear here.</p>
                             </div>
                         ) : (
                             <div className="incident-timeline">
-                                {events.map((event, index) => (
-                                    <div
-                                        className="incident-timeline-item"
-                                        key={event.id || `${event.event_type}-${index}`}
-                                    >
-                                        <div className="incident-timeline-marker">
-                                            {getEventIcon(event.event_type)}
-                                        </div>
+                                {events.map((event, index) => {
+                                    const isSystemEvent = !event.actor_user_id;
 
-                                        <div className="incident-timeline-content">
-                                            <div className="incident-event-heading">
-                                                <strong>
-                                                    {String(event.event_type || "EVENT")
-                                                        .replaceAll("_", " ")}
-                                                </strong>
-
-                                                <span>
-                                                    {formatDate(event.created_at)}
-                                                </span>
+                                    return (
+                                        <div
+                                            className={`incident-timeline-item ${
+                                                isSystemEvent
+                                                    ? "incident-event-system"
+                                                    : "incident-event-user"
+                                            }`}
+                                            key={event.id || `${event.event_type}-${index}`}
+                                        >
+                                            <div className="incident-timeline-marker">
+                                                {getEventIcon(event.event_type)}
                                             </div>
 
-                                            <p>
-                                                {event.message || "Incident event recorded."}
-                                            </p>
+                                            <div className="incident-timeline-content">
+                                                <div className="incident-event-heading">
+                                                    <strong>
+                                                        {String(event.event_type || "EVENT")
+                                                            .replaceAll("_", " ")}
+                                                    </strong>
 
-                                            <small>
-                                                <User size={13} />
-                                                {event.actor_name || "System"}
-                                            </small>
+                                                    <span>
+                                                        {formatDate(event.created_at)}
+                                                    </span>
+                                                </div>
+
+                                                <p>
+                                                    {event.message || "Incident event recorded."}
+                                                </p>
+
+                                                <small>
+                                                    {isSystemEvent
+                                                        ? <Server size={13} />
+                                                        : <User size={13} />}
+                                                    {event.actor_name || "System"}
+                                                    <span className="incident-event-origin">
+                                                        {isSystemEvent ? "System event" : "User action"}
+                                                    </span>
+                                                </small>
+                                            </div>
                                         </div>
-                                    </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         )}
                     </section>

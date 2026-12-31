@@ -23,18 +23,27 @@ const getIncidents = async (userId) => {
 
 const getIncidentById = async (userId, incidentId) => {
     const incidentResult = await pool.query(
-        `SELECT i.*
-         FROM incidents i
-         WHERE i.id = $1
-           AND EXISTS (
-               SELECT 1
-               FROM projects p
-               LEFT JOIN project_members pm
-                   ON pm.project_id = p.id
-                  AND pm.user_id = $2
-               WHERE p.id = i.project_id
-                 AND (p.owner_id = $2 OR pm.user_id = $2)
-           )`,
+        `SELECT
+        i.*,
+        p.name AS project_name,
+        m.name AS monitor_name,
+        m.url AS monitor_url
+     FROM incidents i
+     LEFT JOIN projects p ON p.id = i.project_id
+     LEFT JOIN monitors m ON m.id = i.monitor_id
+     WHERE i.id = $1
+       AND EXISTS (
+           SELECT 1
+           FROM projects access_project
+           LEFT JOIN project_members pm
+               ON pm.project_id = access_project.id
+              AND pm.user_id = $2
+           WHERE access_project.id = i.project_id
+             AND (
+                 access_project.owner_id = $2
+                 OR pm.user_id = $2
+             )
+       )`,
         [incidentId, userId]
     );
 

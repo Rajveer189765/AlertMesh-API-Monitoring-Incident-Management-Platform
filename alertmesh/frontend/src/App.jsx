@@ -12,6 +12,7 @@ import Register from "./pages/Register";
 import Dashboard from "./pages/Dashboard";
 import Projects from "./pages/Projects";
 import ProjectDetails from "./pages/ProjectDetails";
+import Settings from "./pages/Settings";
 import "./App.css";
 
 const PublicRoute = ({ children }) => {
@@ -54,6 +55,7 @@ const AppRoutes = () => (
             <Route path="/monitors/:monitorId" element={<MonitorDetails />} />
             <Route path="/incidents" element={<Incidents />} />
             <Route path="/incidents/:incidentId" element={<IncidentDetails />} />
+            <Route path="/settings" element={<Settings />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

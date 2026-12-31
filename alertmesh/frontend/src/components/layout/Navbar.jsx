@@ -1,21 +1,50 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
     Bell,
     UserCircle,
     AlertTriangle,
     CheckCircle2,
     Clock3,
-    Check,
     CheckCheck,
-    LoaderCircle
+    LoaderCircle,
+    ChevronRight
 } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
 import api from "../../services/api";
 
 import "./Navbar.css";
+
+const PAGE_INFO = [
+    {
+        path: "/",
+        title: "Overview",
+        description: "Monitor your workspace at a glance.",
+        exact: true
+    },
+    {
+        path: "/projects",
+        title: "Projects",
+        description: "Organize your services and monitoring projects."
+    },
+    {
+        path: "/monitors",
+        title: "Monitors",
+        description: "Track the health of your API endpoints."
+    },
+    {
+        path: "/incidents",
+        title: "Incidents",
+        description: "Investigate and manage service incidents."
+    },
+    {
+        path: "/settings",
+        title: "Settings",
+        description: "Manage your account and application preferences."
+    }
+];
 
 const formatNotificationDate = (date) => {
     if (!date) return "";
@@ -35,6 +64,7 @@ const formatNotificationDate = (date) => {
 const Navbar = () => {
     const { user } = useAuth();
     const navigate = useNavigate();
+    const location = useLocation();
 
     const dropdownRef = useRef(null);
 
@@ -46,7 +76,16 @@ const Navbar = () => {
     const [markingAll, setMarkingAll] = useState(false);
     const [error, setError] = useState("");
 
-    // Fetch notifications and unread count.
+    const currentPage = PAGE_INFO.find((page) =>
+        page.exact
+            ? location.pathname === page.path
+            : location.pathname === page.path ||
+              location.pathname.startsWith(`${page.path}/`)
+    ) || {
+        title: "AlertMesh",
+        description: "API monitoring and incident management."
+    };
+
     const fetchNotifications = useCallback(async () => {
         try {
             const [notificationsResponse, unreadResponse] =
@@ -72,7 +111,6 @@ const Navbar = () => {
         }
     }, []);
 
-    // Initial fetch and periodic refresh.
     useEffect(() => {
         fetchNotifications();
 
@@ -83,7 +121,6 @@ const Navbar = () => {
         return () => clearInterval(interval);
     }, [fetchNotifications]);
 
-    // Close dropdown when clicking outside.
     useEffect(() => {
         const handleOutsideClick = (event) => {
             if (
@@ -104,6 +141,10 @@ const Navbar = () => {
         };
     }, []);
 
+    useEffect(() => {
+        setIsOpen(false);
+    }, [location.pathname]);
+
     const toggleNotifications = async () => {
         const nextState = !isOpen;
 
@@ -116,7 +157,6 @@ const Navbar = () => {
         }
     };
 
-    // Mark one notification as read.
     const handleNotificationClick = async (notification) => {
         try {
             if (!notification.read_at) {
@@ -127,7 +167,10 @@ const Navbar = () => {
                 setNotifications((previous) =>
                     previous.map((item) =>
                         item.id === notification.id
-                            ? { ...item, read_at: new Date().toISOString() }
+                            ? {
+                                ...item,
+                                read_at: new Date().toISOString()
+                            }
                             : item
                     )
                 );
@@ -148,7 +191,6 @@ const Navbar = () => {
         }
     };
 
-    // Mark all notifications as read.
     const handleMarkAllRead = async () => {
         try {
             setMarkingAll(true);
@@ -184,11 +226,26 @@ const Navbar = () => {
         return <AlertTriangle size={18} />;
     };
 
+    const initials = (user?.name || "User")
+        .split(" ")
+        .map((part) => part[0])
+        .slice(0, 2)
+        .join("")
+        .toUpperCase();
+
     return (
         <header className="app-navbar">
-            <div>
-                <span className="navbar-eyebrow">WORKSPACE</span>
-                <h2>Overview</h2>
+            <div className="navbar-page-info">
+                <div className="navbar-breadcrumb">
+                    <span>ALERTMESH</span>
+                    <ChevronRight size={13} />
+                    <span className="navbar-breadcrumb-current">
+                        {currentPage.title}
+                    </span>
+                </div>
+
+                <h2>{currentPage.title}</h2>
+                <p>{currentPage.description}</p>
             </div>
 
             <div className="navbar-actions">
@@ -196,7 +253,11 @@ const Navbar = () => {
                     <button
                         type="button"
                         className="navbar-icon-button notification-trigger"
-                        aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
+                        aria-label={`Notifications${
+                            unreadCount > 0
+                                ? `, ${unreadCount} unread`
+                                : ""
+                        }`}
                         aria-expanded={isOpen}
                         onClick={toggleNotifications}
                     >
@@ -234,6 +295,7 @@ const Navbar = () => {
                                         ) : (
                                             <CheckCheck size={14} />
                                         )}
+
                                         Mark all read
                                     </button>
                                 )}
@@ -324,10 +386,14 @@ const Navbar = () => {
                     )}
                 </div>
 
-                <div className="navbar-user">
-                    <UserCircle size={29} />
+                <div className="navbar-divider" />
 
-                    <div>
+                <div className="navbar-user">
+                    <div className="navbar-user-avatar">
+                        {initials}
+                    </div>
+
+                    <div className="navbar-user-details">
                         <strong>{user?.name || "User"}</strong>
                         <span>{user?.email || ""}</span>
                     </div>

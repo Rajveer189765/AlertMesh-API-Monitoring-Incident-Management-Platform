@@ -178,41 +178,52 @@ const Incidents = () => {
                     )}
 
                     <section className="incident-stats-grid">
+
+                        {/* Total incidents */}
                         <div className="incident-stat-card">
                             <div className="incident-stat-icon blue">
                                 <Activity size={20} />
                             </div>
-
                             <span>Total incidents</span>
                             <strong>{counts.ALL}</strong>
                         </div>
 
+                        {/* Open */}
                         <div className="incident-stat-card">
                             <div className="incident-stat-icon red">
-                                <ShieldAlert size={20} />
+                                <AlertCircle size={20} />
                             </div>
-
                             <span>Open</span>
                             <strong>{counts.OPEN}</strong>
                         </div>
 
+                        {/* Acknowledged */}
                         <div className="incident-stat-card">
-                            <div className="incident-stat-icon purple">
-                                <Clock3 size={20} />
+                            <div className="incident-stat-icon yellow">
+                                <ShieldAlert size={20} />
                             </div>
-
                             <span>Acknowledged</span>
                             <strong>{counts.ACKNOWLEDGED}</strong>
                         </div>
 
+                        {/* Investigating */}
+                        <div className="incident-stat-card">
+                            <div className="incident-stat-icon orange">
+                                <Clock3 size={20} />
+                            </div>
+                            <span>Investigating</span>
+                            <strong>{counts.INVESTIGATING}</strong>
+                        </div>
+
+                        {/* Resolved */}
                         <div className="incident-stat-card">
                             <div className="incident-stat-icon green">
                                 <CheckCircle2 size={20} />
                             </div>
-
                             <span>Resolved</span>
                             <strong>{counts.RESOLVED}</strong>
                         </div>
+
                     </section>
 
                     <section className="dashboard-panel incident-list-panel">
@@ -228,9 +239,8 @@ const Incidents = () => {
                                 ].map(([value, label]) => (
                                     <button
                                         key={value}
-                                        className={`incident-filter-button ${
-                                            statusFilter === value ? "active" : ""
-                                        }`}
+                                        className={`incident-filter-button ${statusFilter === value ? "active" : ""
+                                            }`}
                                         onClick={() => setStatusFilter(value)}
                                     >
                                         {label}
