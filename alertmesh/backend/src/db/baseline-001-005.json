@@ -1,0 +1,781 @@
+{
+  "version": "005",
+  "checksums": {
+    "001_initial-schema.sql": "9a0f85d859fe2a4f3c40e1922bf02c91aaa92a937064ab684a935f14529f578c",
+    "002_add_authentication.sql": "4633ac9832ea9a9b3fd29af68b1e196faf3bab2da4ba3778139f95d9c7f58999",
+    "003_add_auth_sessions.sql": "552ed283135e6b7c9269a49d4bf8135df37504fb8dfb569bf7a9b7b0d628f577",
+    "004_add_monitor_claim_lease.sql": "ad4e3f1d6964a039a9e6c435a2ccdbc3137df304a055a289acf4e18cb77dd881",
+    "005_add_monitor_claim_token.sql": "1ceee3dedddd5916be167024db3a4701af58901a33933f6437f7e4bd6300581c"
+  },
+  "schema": {
+    "auth_sessions": {
+      "columns": {
+        "created_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": null
+        },
+        "id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "refresh_token_hash": {
+          "type": "text",
+          "notNull": true,
+          "default": null
+        },
+        "revoked_at": {
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "default": null
+        },
+        "user_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        }
+      },
+      "constraints": [
+        "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE",
+        "PRIMARY KEY (id)"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_auth_sessions_expires_at ON auth_sessions USING btree (expires_at)",
+        "CREATE INDEX idx_auth_sessions_user_id ON auth_sessions USING btree (user_id)"
+      ]
+    },
+    "incident_events": {
+      "columns": {
+        "actor_user_id": {
+          "type": "uuid",
+          "notNull": false,
+          "default": null
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "event_type": {
+          "type": "character varying(30)",
+          "notNull": true,
+          "default": null
+        },
+        "id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "incident_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "message": {
+          "type": "text",
+          "notNull": false,
+          "default": null
+        },
+        "metadata": {
+          "type": "jsonb",
+          "notNull": false,
+          "default": null
+        }
+      },
+      "constraints": [
+        "CHECK (((event_type)::text = ANY ((ARRAY['CREATED'::character varying, 'ASSIGNED'::character varying, 'ACKNOWLEDGED'::character varying, 'INVESTIGATING'::character varying, 'ESCALATED'::character varying, 'RESOLVED'::character varying, 'REOPENED'::character varying])::text[])))",
+        "FOREIGN KEY (actor_user_id) REFERENCES users(id)",
+        "FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE CASCADE",
+        "PRIMARY KEY (id)"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_incident_events_incident_created ON incident_events USING btree (incident_id, created_at)"
+      ]
+    },
+    "incidents": {
+      "columns": {
+        "acknowledged_at": {
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "default": null
+        },
+        "assigned_to_user_id": {
+          "type": "uuid",
+          "notNull": false,
+          "default": null
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "detected_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "escalation_level": {
+          "type": "integer",
+          "notNull": true,
+          "default": "1"
+        },
+        "id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "monitor_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "project_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "resolved_at": {
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "default": null
+        },
+        "resolved_by_user_id": {
+          "type": "uuid",
+          "notNull": false,
+          "default": null
+        },
+        "status": {
+          "type": "character varying(30)",
+          "notNull": true,
+          "default": "'OPEN'::character varying"
+        },
+        "title": {
+          "type": "character varying(255)",
+          "notNull": true,
+          "default": null
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "constraints": [
+        "CHECK ((escalation_level >= 1))",
+        "CHECK (((status)::text = ANY ((ARRAY['OPEN'::character varying, 'ACKNOWLEDGED'::character varying, 'INVESTIGATING'::character varying, 'RESOLVED'::character varying])::text[])))",
+        "FOREIGN KEY (assigned_to_user_id) REFERENCES users(id)",
+        "FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE",
+        "FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE",
+        "FOREIGN KEY (resolved_by_user_id) REFERENCES users(id)",
+        "PRIMARY KEY (id)"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_incidents_monitor_status ON incidents USING btree (monitor_id, status)",
+        "CREATE INDEX idx_incidents_project_status_created ON incidents USING btree (project_id, status, created_at DESC)"
+      ]
+    },
+    "monitor_checks": {
+      "columns": {
+        "checked_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "error_message": {
+          "type": "text",
+          "notNull": false,
+          "default": null
+        },
+        "error_type": {
+          "type": "character varying(100)",
+          "notNull": false,
+          "default": null
+        },
+        "id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "monitor_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "response_time_ms": {
+          "type": "integer",
+          "notNull": false,
+          "default": null
+        },
+        "status_code": {
+          "type": "integer",
+          "notNull": false,
+          "default": null
+        },
+        "success": {
+          "type": "boolean",
+          "notNull": true,
+          "default": null
+        }
+      },
+      "constraints": [
+        "CHECK (((response_time_ms IS NULL) OR (response_time_ms >= 0)))",
+        "CHECK (((status_code IS NULL) OR ((status_code >= 100) AND (status_code <= 599))))",
+        "FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE",
+        "PRIMARY KEY (id)"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_monitor_checks_monitor_checked ON monitor_checks USING btree (monitor_id, checked_at DESC)"
+      ]
+    },
+    "monitors": {
+      "columns": {
+        "claim_expires_at": {
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "default": null
+        },
+        "claim_token": {
+          "type": "uuid",
+          "notNull": false,
+          "default": null
+        },
+        "consecutive_failures": {
+          "type": "integer",
+          "notNull": true,
+          "default": "0"
+        },
+        "consecutive_successes": {
+          "type": "integer",
+          "notNull": true,
+          "default": "0"
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "current_status": {
+          "type": "character varying(20)",
+          "notNull": true,
+          "default": "'HEALTHY'::character varying"
+        },
+        "enabled": {
+          "type": "boolean",
+          "notNull": true,
+          "default": "true"
+        },
+        "expected_status_code": {
+          "type": "integer",
+          "notNull": true,
+          "default": "200"
+        },
+        "failure_threshold": {
+          "type": "integer",
+          "notNull": true,
+          "default": "3"
+        },
+        "id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "interval_seconds": {
+          "type": "integer",
+          "notNull": true,
+          "default": "60"
+        },
+        "last_checked_at": {
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "default": null
+        },
+        "method": {
+          "type": "character varying(10)",
+          "notNull": true,
+          "default": "'GET'::character varying"
+        },
+        "name": {
+          "type": "character varying(100)",
+          "notNull": true,
+          "default": null
+        },
+        "recovery_threshold": {
+          "type": "integer",
+          "notNull": true,
+          "default": "2"
+        },
+        "service_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "notNull": true,
+          "default": "5000"
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "url": {
+          "type": "text",
+          "notNull": true,
+          "default": null
+        }
+      },
+      "constraints": [
+        "CHECK ((consecutive_failures >= 0))",
+        "CHECK ((consecutive_successes >= 0))",
+        "CHECK (((current_status)::text = ANY ((ARRAY['HEALTHY'::character varying, 'DEGRADED'::character varying, 'DOWN'::character varying])::text[])))",
+        "CHECK (((expected_status_code >= 100) AND (expected_status_code <= 599)))",
+        "CHECK ((failure_threshold > 0))",
+        "CHECK ((interval_seconds > 0))",
+        "CHECK (((method)::text = ANY ((ARRAY['GET'::character varying, 'POST'::character varying, 'PUT'::character varying, 'PATCH'::character varying, 'DELETE'::character varying])::text[])))",
+        "CHECK ((recovery_threshold > 0))",
+        "CHECK ((timeout_ms > 0))",
+        "FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE",
+        "PRIMARY KEY (id)"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_monitors_enabled ON monitors USING btree (enabled)",
+        "CREATE INDEX idx_monitors_service ON monitors USING btree (service_id)"
+      ]
+    },
+    "notifications": {
+      "columns": {
+        "channel": {
+          "type": "character varying(20)",
+          "notNull": true,
+          "default": null
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "error_message": {
+          "type": "text",
+          "notNull": false,
+          "default": null
+        },
+        "id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "incident_id": {
+          "type": "uuid",
+          "notNull": false,
+          "default": null
+        },
+        "message": {
+          "type": "text",
+          "notNull": true,
+          "default": null
+        },
+        "project_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "read_at": {
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "default": null
+        },
+        "sent_at": {
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "default": null
+        },
+        "status": {
+          "type": "character varying(20)",
+          "notNull": true,
+          "default": "'PENDING'::character varying"
+        },
+        "title": {
+          "type": "character varying(255)",
+          "notNull": true,
+          "default": null
+        },
+        "user_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        }
+      },
+      "constraints": [
+        "CHECK (((channel)::text = ANY ((ARRAY['IN_APP'::character varying, 'EMAIL'::character varying])::text[])))",
+        "CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'SENT'::character varying, 'FAILED'::character varying])::text[])))",
+        "FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE SET NULL",
+        "FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE",
+        "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE",
+        "PRIMARY KEY (id)"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_notifications_incident ON notifications USING btree (incident_id)",
+        "CREATE INDEX idx_notifications_user_read ON notifications USING btree (user_id, read_at)"
+      ]
+    },
+    "on_call_schedules": {
+      "columns": {
+        "created_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "day_of_week": {
+          "type": "integer",
+          "notNull": true,
+          "default": null
+        },
+        "end_time": {
+          "type": "time without time zone",
+          "notNull": true,
+          "default": null
+        },
+        "id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "priority": {
+          "type": "integer",
+          "notNull": true,
+          "default": "1"
+        },
+        "project_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "start_time": {
+          "type": "time without time zone",
+          "notNull": true,
+          "default": null
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "user_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        }
+      },
+      "constraints": [
+        "CHECK (((day_of_week >= 0) AND (day_of_week <= 6)))",
+        "CHECK ((priority >= 1))",
+        "FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE",
+        "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE",
+        "PRIMARY KEY (id)"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_on_call_project_day ON on_call_schedules USING btree (project_id, day_of_week, priority)"
+      ]
+    },
+    "project_invitations": {
+      "columns": {
+        "accepted_at": {
+          "type": "timestamp with time zone",
+          "notNull": false,
+          "default": null
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "email": {
+          "type": "character varying(255)",
+          "notNull": true,
+          "default": null
+        },
+        "expires_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": null
+        },
+        "id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "invited_by_user_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "project_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "role": {
+          "type": "character varying(20)",
+          "notNull": true,
+          "default": "'MEMBER'::character varying"
+        },
+        "token_hash": {
+          "type": "text",
+          "notNull": true,
+          "default": null
+        }
+      },
+      "constraints": [
+        "CHECK (((role)::text = ANY ((ARRAY['ADMIN'::character varying, 'MEMBER'::character varying])::text[])))",
+        "FOREIGN KEY (invited_by_user_id) REFERENCES users(id)",
+        "FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE",
+        "PRIMARY KEY (id)"
+      ],
+      "indexes": []
+    },
+    "project_members": {
+      "columns": {
+        "joined_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "project_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "role": {
+          "type": "character varying(20)",
+          "notNull": true,
+          "default": "'MEMBER'::character varying"
+        },
+        "user_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        }
+      },
+      "constraints": [
+        "CHECK (((role)::text = ANY ((ARRAY['OWNER'::character varying, 'ADMIN'::character varying, 'MEMBER'::character varying])::text[])))",
+        "FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE",
+        "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE",
+        "PRIMARY KEY (project_id, user_id)"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_project_members_user ON project_members USING btree (user_id)"
+      ]
+    },
+    "projects": {
+      "columns": {
+        "created_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "description": {
+          "type": "text",
+          "notNull": false,
+          "default": null
+        },
+        "escalation_timeout_minutes": {
+          "type": "integer",
+          "notNull": true,
+          "default": "5"
+        },
+        "id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "type": "character varying(100)",
+          "notNull": true,
+          "default": null
+        },
+        "owner_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "public_status_enabled": {
+          "type": "boolean",
+          "notNull": true,
+          "default": "false"
+        },
+        "public_status_slug": {
+          "type": "character varying(100)",
+          "notNull": false,
+          "default": null
+        },
+        "slug": {
+          "type": "character varying(100)",
+          "notNull": true,
+          "default": null
+        },
+        "timezone": {
+          "type": "character varying(50)",
+          "notNull": true,
+          "default": "'Asia/Kolkata'::character varying"
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "constraints": [
+        "CHECK ((escalation_timeout_minutes > 0))",
+        "FOREIGN KEY (owner_id) REFERENCES users(id)",
+        "PRIMARY KEY (id)",
+        "UNIQUE (public_status_slug)",
+        "UNIQUE (slug)"
+      ],
+      "indexes": []
+    },
+    "services": {
+      "columns": {
+        "created_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "description": {
+          "type": "text",
+          "notNull": false,
+          "default": null
+        },
+        "id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "type": "character varying(100)",
+          "notNull": true,
+          "default": null
+        },
+        "project_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "constraints": [
+        "FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE",
+        "PRIMARY KEY (id)",
+        "UNIQUE (project_id, name)"
+      ],
+      "indexes": [
+        "CREATE INDEX idx_services_project ON services USING btree (project_id)"
+      ]
+    },
+    "users": {
+      "columns": {
+        "created_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "email": {
+          "type": "character varying(255)",
+          "notNull": true,
+          "default": null
+        },
+        "google_id": {
+          "type": "text",
+          "notNull": false,
+          "default": null
+        },
+        "id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "type": "character varying(100)",
+          "notNull": true,
+          "default": null
+        },
+        "password_hash": {
+          "type": "text",
+          "notNull": false,
+          "default": null
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "constraints": [
+        "PRIMARY KEY (id)",
+        "UNIQUE (email)",
+        "UNIQUE (google_id)"
+      ],
+      "indexes": []
+    },
+    "webhooks": {
+      "columns": {
+        "created_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        },
+        "enabled": {
+          "type": "boolean",
+          "notNull": true,
+          "default": "true"
+        },
+        "endpoint_token": {
+          "type": "text",
+          "notNull": true,
+          "default": null
+        },
+        "id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "type": "character varying(100)",
+          "notNull": true,
+          "default": null
+        },
+        "project_id": {
+          "type": "uuid",
+          "notNull": true,
+          "default": null
+        },
+        "secret_hash": {
+          "type": "text",
+          "notNull": true,
+          "default": null
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "constraints": [
+        "FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE",
+        "PRIMARY KEY (id)",
+        "UNIQUE (endpoint_token)"
+      ],
+      "indexes": []
+    }
+  }
+}
