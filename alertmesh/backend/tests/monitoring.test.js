@@ -137,9 +137,7 @@ describe("monitoring and incidents", () => {
         );
     });
 
-    test("manual resolve during an outage does not silence later alerts", {
-        todo: "Phase 1: the incident should reopen after another full threshold"
-    }, async () => {
+    test("manual resolve during an outage does not silence later alerts", async () => {
         await check(false, false, false);
         const [incident] = await getIncidents();
         assert.equal((await incidentAction(incident.id, "resolve")).status, 200);

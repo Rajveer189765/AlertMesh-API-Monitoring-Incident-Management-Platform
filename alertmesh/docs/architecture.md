@@ -49,7 +49,12 @@ A check succeeds only if the status code equals the expected one.
 | `failure_threshold` consecutive failures | Monitor `DOWN`, incident `OPEN` |
 | User acknowledges | Incident `ACKNOWLEDGED`, monitoring continues |
 | `recovery_threshold` consecutive successes | Monitor `HEALTHY`, incident `RESOLVED` |
-| User resolves | Incident `RESOLVED` |
+| User resolves | Incident `RESOLVED`, failure count back to 0 |
+| Another `failure_threshold` failures without recovery | Same incident `OPEN` again, new notification |
+| Recovery after a manual resolve | Incident stays `RESOLVED`; a later outage opens a new one |
+
+A monitor has at most one active incident, which a unique index enforces. Every
+transaction that needs both locks the monitor first and then the incident.
 
 Automatic changes, their timeline event and their notification rows are saved in
 the same transaction as the check result. Emails are sent after it commits,

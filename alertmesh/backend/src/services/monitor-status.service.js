@@ -1,6 +1,7 @@
 
 const {
     createIncident,
+    reopenIncident,
     resolveIncident
 } = require("./incident.service");
 
@@ -61,6 +62,15 @@ async function updateMonitorStatus(client, monitor, checkSuccess) {
         notificationIds.push(...result.notificationIds);
 
         console.log("[DEBUG] Notification IDs:", notificationIds);
+    }
+
+    if (
+        monitor.current_status === "DOWN" &&
+        consecutiveFailures >= monitor.failure_threshold
+    ) {
+        const result = await reopenIncident(client, monitor);
+
+        notificationIds.push(...result.notificationIds);
     }
 
     if (
