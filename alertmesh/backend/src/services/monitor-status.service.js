@@ -1,14 +1,18 @@
 
 const pool = require("../config/db");
-
 const {
     createIncident,
     resolveIncident
 } = require("./incident.service");
 
+const {
+    processNotifications
+} = require("./notification.service");
 
 async function updateMonitorStatus(monitorId, checkSuccess) {
     const client = await pool.connect();
+
+    let notificationIds = [];
 
     try {
         await client.query("BEGIN");
@@ -49,11 +53,10 @@ async function updateMonitorStatus(monitorId, checkSuccess) {
 
         const updateResult = await client.query(
             `UPDATE monitors
-             SET
-                consecutive_failures = $1,
-                consecutive_successes = $2,
-                current_status = $3,
-                updated_at = NOW()
+             SET consecutive_failures = $1,
+                 consecutive_successes = $2,
+                 current_status = $3,
+                 updated_at = NOW()
              WHERE id = $4
              RETURNING *`,
             [
@@ -70,30 +73,49 @@ async function updateMonitorStatus(monitorId, checkSuccess) {
             monitor.current_status !== "DOWN" &&
             currentStatus === "DOWN"
         ) {
-            await createIncident(client, monitor);
+            // const result = await createIncident(client, monitor);
+            // notificationIds.push(...result.notificationIds);
+            console.log("[DEBUG] Monitor transitioned to DOWN:", monitor.id);
+
+            const result = await createIncident(client, monitor);
+            console.log("[NOTIFICATION DEBUG] createIncident result:", result);
+
+            console.log("[DEBUG] Incident creation result:", result);
+
+            notificationIds.push(...result.notificationIds);
+
+            console.log("[DEBUG] Notification IDs:", notificationIds);
         }
 
         if (
             monitor.current_status === "DOWN" &&
             currentStatus === "HEALTHY"
         ) {
-            await resolveIncident(
+            const result = await resolveIncident(
                 client,
                 monitorId,
                 monitor.name
             );
-        }
 
+            notificationIds.push(...result.notificationIds);
+        }
+        console.log("[DEBUG] Committing transaction");
         await client.query("COMMIT");
 
         return updatedMonitor;
-
     } catch (error) {
         await client.query("ROLLBACK");
         throw error;
-
     } finally {
         client.release();
+        console.log("[DEBUG] Notifications to process:", notificationIds);
+        // Intentionally process notifications outside the DB transaction.
+        // Email errors must not affect monitor status or incident creation.
+        if (notificationIds.length > 0) {
+            processNotifications(notificationIds).catch((error) => {
+                console.error("Notification processing error:", error);
+            });
+        }
     }
 }
 
