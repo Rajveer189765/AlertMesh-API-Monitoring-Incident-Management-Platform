@@ -9,9 +9,13 @@ describe("database resilience", () => {
     let pool;
     let admin;
 
+    // Loaded in before(): this module opens the database pool.
+    let withTransaction;
+
     before(async () => {
         app = await startTestApp();
         pool = app.pool;
+        ({ withTransaction } = require("../src/db/transaction"));
 
         // A separate connection, used to cut the ones that belong to the pool.
         admin = new Client({
@@ -94,6 +98,141 @@ describe("database resilience", () => {
             }
 
             assert.equal((await pool.query("SELECT 1")).rowCount, 1);
+        });
+    });
+
+    describe("transactions", () => {
+        before(() => pool.query("CREATE TABLE notes (id INTEGER PRIMARY KEY)"));
+
+        const addNote = (client, id) =>
+            client.query("INSERT INTO notes (id) VALUES ($1)", [id]);
+
+        const countNotes = async (id) => (
+            await pool.query("SELECT 1 FROM notes WHERE id = $1", [id])
+        ).rowCount;
+
+        // Makes one statement fail and returns the list of all statements sent.
+        const failStatement = (client, failing, error) => {
+            const statements = [];
+            const original = client.query;
+
+            client.query = (...args) => {
+                const text = args[0].text ?? args[0];
+                statements.push(text);
+
+                return text === failing
+                    ? Promise.reject(error)
+                    : original.apply(client, args);
+            };
+
+            return statements;
+        };
+
+        test("commits, returns the result and reuses the connection", async () => {
+            let used;
+
+            const result = await withTransaction(async (client) => {
+                used = client;
+                await addNote(client, 1);
+                return "done";
+            });
+
+            assert.equal(result, "done");
+            assert.equal(await countNotes(1), 1);
+
+            const next = await pool.connect();
+            const listeners = next.listenerCount("error");
+            next.release();
+            assert.equal(next, used);
+            assert.equal(listeners, 0, "Error handlers must not pile up");
+        });
+
+        test("rolls back and throws the original error", async () => {
+            const failure = new Error("Something in the business logic failed");
+
+            await assert.rejects(
+                withTransaction(async (client) => {
+                    await addNote(client, 2);
+                    throw failure;
+                }),
+                (error) => error === failure
+            );
+            assert.equal(await countNotes(2), 0);
+        });
+
+        test("survives losing the connection halfway", async (context) => {
+            // Outside tests, an uncaught error stops the process. The test
+            // runner may only print a warning, so it is recorded here.
+            const uncaught = [];
+            const record = (error) => uncaught.push(error);
+            process.on("uncaughtException", record);
+            context.after(() => process.off("uncaughtException", record));
+
+            let pid;
+
+            await assert.rejects(withTransaction(async (client) => {
+                pid = await currentPid(client);
+                await addNote(client, 3);
+                await killConnection(pid);
+                await addNote(client, 4);
+            }));
+
+            assert.deepEqual(uncaught, []);
+            assert.equal(await countNotes(3), 0);
+            assert.notEqual(await currentPid(pool), pid);
+        });
+
+        test("keeps the original error and drops the connection if the rollback fails", async () => {
+            const failure = new Error("Original problem");
+            let pid;
+            let statements;
+
+            await assert.rejects(
+                withTransaction(async (client) => {
+                    pid = await currentPid(client);
+                    statements = failStatement(client, "ROLLBACK", new Error("Rollback failed"));
+                    throw failure;
+                }),
+                (error) => error === failure
+            );
+
+            assert.ok(statements.includes("ROLLBACK"));
+            assert.notEqual(await currentPid(pool), pid);
+        });
+
+        // PostgreSQL answers COMMIT with ROLLBACK, and no error, in this case.
+        test("does not report success when a failed query was ignored", async () => {
+            await assert.rejects(
+                withTransaction(async (client) => {
+                    await addNote(client, 5);
+                    await addNote(client, 5).catch(() => {});
+                    return "looks fine";
+                }),
+                /not committed/
+            );
+            assert.equal(await countNotes(5), 0);
+        });
+
+        test("a failed commit is not retried and drops the connection", async () => {
+            const failure = new Error("Connection lost during commit");
+            let pid;
+            let runs = 0;
+            let statements;
+
+            await assert.rejects(
+                withTransaction(async (client) => {
+                    runs += 1;
+                    pid = await currentPid(client);
+                    statements = failStatement(client, "COMMIT", failure);
+                    await addNote(client, 6);
+                }),
+                (error) => error === failure
+            );
+
+            assert.equal(runs, 1);
+            assert.equal(statements.filter((sql) => sql === "COMMIT").length, 1);
+            assert.notEqual(await currentPid(pool), pid);
+            assert.equal(await countNotes(6), 0);
         });
     });
 });
