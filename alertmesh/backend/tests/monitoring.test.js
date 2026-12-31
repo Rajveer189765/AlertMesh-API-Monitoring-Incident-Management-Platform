@@ -225,9 +225,7 @@ describe("monitoring and incidents", () => {
         assert.equal((await validateMonitorUrl("http://8.8.8.8/")).valid, true);
     });
 
-    test("blocks embedded IPv4 and special-use addresses", {
-        todo: "Phase 1: confirmed SSRF bypasses"
-    }, async () => {
+    test("blocks embedded IPv4 and special-use addresses", async () => {
         const accepted = [];
 
         for (const host of [

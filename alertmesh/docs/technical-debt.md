@@ -15,7 +15,6 @@ of existing violations, so a new one fails. Lower that number as they are fixed.
 
 | Bug | Test | Planned |
 |---|---|---|
-| URL validator accepts embedded IPv4 and special-use addresses (SSRF) | `backend/tests/monitoring.test.js` | Phase 1 |
 | Resolving an incident by hand during an outage silences later alerts | `backend/tests/monitoring.test.js` | Phase 1 |
 | Passwords over 72 characters can be registered but not used to log in | `backend/tests/auth.test.js` | Phase 1 |
 | Reloading under React StrictMode signs the user out | `ProtectedRoute.test.jsx` (placeholder) | Phase 1 |
