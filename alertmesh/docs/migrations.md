@@ -48,6 +48,14 @@ Extra tables or columns are listed for review but do not block the baseline.
 To undo a baseline, drop `schema_migrations`. No application table is involved.
 Do this only if no later migration has been applied.
 
+## Migration 006 and duplicate incidents
+
+006 allows only one active incident per monitor. If a monitor already has
+several, it stops, lists the monitor and incident IDs, and changes nothing.
+
+Decide which incident to keep, resolve the others in the application, and run
+`npm run migrate` again. It never resolves or deletes incidents itself.
+
 ## Adding a migration
 
 1. Create the next number, e.g. `006_short_description.sql`.
