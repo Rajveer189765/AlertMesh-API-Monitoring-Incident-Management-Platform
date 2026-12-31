@@ -1,5 +1,6 @@
 
 const pool = require("../config/db");
+const { withTransaction } = require("../db/transaction");
 
 const createProject = async (userId, projectData) => {
     const { name, description, timezone } = projectData;
@@ -11,11 +12,7 @@ const createProject = async (userId, projectData) => {
         .replace(/^-|-$/g, "")
         .slice(0, 85) || "project";
 
-    const client = await pool.connect();
-
-    try {
-        await client.query("BEGIN");
-
+    return withTransaction(async (client) => {
         let project = null;
 
         // Handle globally unique project slugs safely.
@@ -69,17 +66,8 @@ const createProject = async (userId, projectData) => {
             [project.id, userId]
         );
 
-        await client.query("COMMIT");
-
         return project;
-
-    } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-
-    } finally {
-        client.release();
-    }
+    });
 };
 
 

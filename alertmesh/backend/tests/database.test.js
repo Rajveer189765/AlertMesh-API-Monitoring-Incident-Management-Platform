@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { after, before, describe, test } = require("node:test");
 const { Client } = require("pg");
 
-const { startTestApp } = require("./helpers/app");
+const { createMonitor, createUser, startTestApp } = require("./helpers/app");
 
 describe("database resilience", () => {
     let app;
@@ -56,6 +56,18 @@ describe("database resilience", () => {
     const currentPid = async (client) => (
         await client.query("SELECT pg_backend_pid() AS pid")
     ).rows[0].pid;
+
+    // Outside tests, an uncaught error stops the process. The test runner may
+    // only print a warning, so tests that need to know record it themselves.
+    const recordUncaughtErrors = (context) => {
+        const uncaught = [];
+        const record = (error) => uncaught.push(error);
+
+        process.on("uncaughtException", record);
+        context.after(() => process.off("uncaughtException", record));
+
+        return uncaught;
+    };
 
     describe("connection pool", () => {
         test("survives losing an idle connection, without logging secrets", async (context) => {
@@ -161,13 +173,7 @@ describe("database resilience", () => {
         });
 
         test("survives losing the connection halfway", async (context) => {
-            // Outside tests, an uncaught error stops the process. The test
-            // runner may only print a warning, so it is recorded here.
-            const uncaught = [];
-            const record = (error) => uncaught.push(error);
-            process.on("uncaughtException", record);
-            context.after(() => process.off("uncaughtException", record));
-
+            const uncaught = recordUncaughtErrors(context);
             let pid;
 
             await assert.rejects(withTransaction(async (client) => {
@@ -233,6 +239,105 @@ describe("database resilience", () => {
             assert.equal(statements.filter((sql) => sql === "COMMIT").length, 1);
             assert.notEqual(await currentPid(pool), pid);
             assert.equal(await countNotes(6), 0);
+        });
+    });
+
+    describe("services", () => {
+        const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
+
+        // Every service that uses a transaction, and the first table it needs.
+        const operations = [
+            ["refreshAccessToken", "auth_sessions", () =>
+                require("../src/services/auth.service").refreshAccessToken("token")],
+            ["acknowledgeIncident", "incidents", () =>
+                require("../src/services/incident-api.service")
+                    .acknowledgeIncident(UNKNOWN_ID, UNKNOWN_ID)],
+            ["resolveIncidentManually", "incidents", () =>
+                require("../src/services/incident-api.service")
+                    .resolveIncidentManually(UNKNOWN_ID, UNKNOWN_ID)],
+            ["claimDueMonitors", "monitors", () =>
+                require("../src/services/monitor-claim.service").claimDueMonitors()],
+            ["updateMonitorStatus", "monitors", () =>
+                require("../src/services/monitor-status.service")
+                    .updateMonitorStatus(UNKNOWN_ID, true)],
+            ["createProject", "projects", () =>
+                require("../src/services/project.service")
+                    .createProject(UNKNOWN_ID, { name: "Project", timezone: "UTC" })]
+        ];
+
+        for (const [name, table, run] of operations) {
+            test(`${name} survives losing its connection`, async (context) => {
+                const uncaught = recordUncaughtErrors(context);
+                const blocker = await pool.connect();
+                let outcome;
+
+                try {
+                    // Makes the service wait in the middle of its transaction.
+                    await blocker.query("BEGIN");
+                    await blocker.query(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
+
+                    outcome = run().then(() => null, (error) => error);
+
+                    let waiting;
+                    await waitUntil(async () => {
+                        waiting = (await admin.query(
+                            `SELECT pid FROM pg_stat_activity
+                             WHERE datname = current_database()
+                               AND wait_event_type = 'Lock'`
+                        )).rows[0];
+                        return waiting;
+                    }, "The service did not reach the locked table");
+
+                    await killConnection(waiting.pid);
+                } finally {
+                    await blocker.query("ROLLBACK");
+                    blocker.release();
+                }
+
+                // The real reason, not the follow-up error of the rollback.
+                assert.equal((await outcome)?.code, "57P01");
+                assert.deepEqual(uncaught, []);
+                assert.equal((await pool.query("SELECT 1")).rowCount, 1);
+            });
+        }
+
+        test("no email is processed when the status change is not saved", async (context) => {
+            const { updateMonitorStatus } = require("../src/services/monitor-status.service");
+            const owner = await createUser(pool, "owner");
+            const monitor = await createMonitor(pool, owner.id, { failureThreshold: 1 });
+
+            // Deferred triggers run during COMMIT, so the commit itself fails.
+            await pool.query(
+                `CREATE FUNCTION reject_commit() RETURNS trigger LANGUAGE plpgsql
+                 AS $$ BEGIN RAISE EXCEPTION 'commit rejected'; END $$`
+            );
+            await pool.query(
+                `CREATE CONSTRAINT TRIGGER reject_commit AFTER INSERT ON incidents
+                 DEFERRABLE INITIALLY DEFERRED
+                 FOR EACH ROW EXECUTE FUNCTION reject_commit()`
+            );
+
+            const queries = context.mock.method(pool, "query");
+            await assert.rejects(updateMonitorStatus(monitor.id, false), /commit rejected/);
+
+            const emailQueries = queries.mock.calls.filter((call) =>
+                /notifications/.test(call.arguments[0])
+            );
+            assert.equal(emailQueries.length, 0);
+
+            queries.mock.restore();
+            await pool.query("DROP TRIGGER reject_commit ON incidents");
+
+            const saved = await pool.query(
+                `SELECT m.current_status,
+                        (SELECT COUNT(*)::int FROM incidents) AS incidents,
+                        (SELECT COUNT(*)::int FROM notifications) AS notifications
+                 FROM monitors m WHERE m.id = $1`,
+                [monitor.id]
+            );
+            assert.deepEqual(saved.rows, [
+                { current_status: "HEALTHY", incidents: 0, notifications: 0 }
+            ]);
         });
     });
 });

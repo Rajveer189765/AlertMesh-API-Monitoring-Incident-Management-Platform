@@ -1,6 +1,7 @@
 
 const bcrypt = require("bcrypt");
 const pool = require("../config/db");
+const { withTransaction } = require("../db/transaction");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 //SHA-256 is a cryptographic hash function that converts input data into a fixed-length 256-bit (32-byte) hash. Its hexadecimal representation contains 64 characters. our authentication service uses SHA-256 for refresh tokens, not for user passwords.
@@ -120,11 +121,7 @@ const refreshAccessToken = async (refreshToken) => {
         .update(refreshToken)
         .digest("hex");
 
-    const client = await pool.connect();
-
-    try {
-        await client.query("BEGIN");
-
+    return withTransaction(async (client) => {
         const result = await client.query(
             `SELECT id, user_id
              FROM auth_sessions
@@ -176,18 +173,11 @@ const refreshAccessToken = async (refreshToken) => {
             { expiresIn: "15m" }
         );
 
-        await client.query("COMMIT");
-
         return {
             accessToken,
             refreshToken: newRefreshToken
         };
-    } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-    } finally {
-        client.release();
-    }
+    });
 };
 
 

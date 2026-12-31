@@ -1,5 +1,5 @@
 
-const pool = require("../config/db");
+const { withTransaction } = require("../db/transaction");
 const {
     createIncident,
     resolveIncident
@@ -10,13 +10,9 @@ const {
 } = require("./notification.service");
 
 async function updateMonitorStatus(monitorId, checkSuccess) {
-    const client = await pool.connect();
+    const notificationIds = [];
 
-    let notificationIds = [];
-
-    try {
-        await client.query("BEGIN");
-
+    const updatedMonitor = await withTransaction(async (client) => {
         const monitorResult = await client.query(
             `SELECT *
              FROM monitors
@@ -67,8 +63,6 @@ async function updateMonitorStatus(monitorId, checkSuccess) {
             ]
         );
 
-        const updatedMonitor = updateResult.rows[0];
-
         if (
             monitor.current_status !== "DOWN" &&
             currentStatus === "DOWN"
@@ -99,24 +93,19 @@ async function updateMonitorStatus(monitorId, checkSuccess) {
 
             notificationIds.push(...result.notificationIds);
         }
-        console.log("[DEBUG] Committing transaction");
-        await client.query("COMMIT");
 
-        return updatedMonitor;
-    } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-    } finally {
-        client.release();
-        console.log("[DEBUG] Notifications to process:", notificationIds);
-        // Intentionally process notifications outside the DB transaction.
-        // Email errors must not affect monitor status or incident creation.
-        if (notificationIds.length > 0) {
-            processNotifications(notificationIds).catch((error) => {
-                console.error("Notification processing error:", error);
-            });
-        }
+        return updateResult.rows[0];
+    });
+
+    // Reached only after a confirmed commit, and outside the transaction:
+    // email errors must not affect monitor status or incident creation.
+    if (notificationIds.length > 0) {
+        processNotifications(notificationIds).catch((error) => {
+            console.error("Notification processing error:", error);
+        });
     }
+
+    return updatedMonitor;
 }
 
 module.exports = { updateMonitorStatus };

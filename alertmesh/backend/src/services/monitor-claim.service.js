@@ -1,11 +1,8 @@
 const pool = require("../config/db");
+const { withTransaction } = require("../db/transaction");
 
 async function claimDueMonitors(batchSize = 10) {
-    const client = await pool.connect();
-
-    try {
-        await client.query("BEGIN");
-
+    return withTransaction(async (client) => {
         const query = `
             SELECT *
             FROM monitors
@@ -29,7 +26,6 @@ async function claimDueMonitors(batchSize = 10) {
         const monitors = result.rows;
 
         if (monitors.length === 0) {
-            await client.query("COMMIT");
             return [];
         }
 
@@ -49,17 +45,8 @@ async function claimDueMonitors(batchSize = 10) {
             [monitorIds]
         );
 
-        await client.query("COMMIT");
-
         return updatedResult.rows;
-
-    } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-
-    } finally {
-        client.release();
-    }
+    });
 }
 
 async function completeMonitorClaim(monitorId, claimToken) {

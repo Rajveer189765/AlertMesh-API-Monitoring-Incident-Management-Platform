@@ -1,5 +1,6 @@
 
 const pool = require("../config/db");
+const { withTransaction } = require("../db/transaction");
 
 const getIncidents = async (userId) => {
     const result = await pool.query(
@@ -71,11 +72,7 @@ const getIncidentById = async (userId, incidentId) => {
 };
 
 const acknowledgeIncident = async (userId, incidentId) => {
-    const client = await pool.connect();
-
-    try {
-        await client.query("BEGIN");
-
+    return withTransaction(async (client) => {
         const incidentResult = await client.query(
             `SELECT i.*
              FROM incidents i
@@ -135,24 +132,12 @@ const acknowledgeIncident = async (userId, incidentId) => {
             ]
         );
 
-        await client.query("COMMIT");
-
         return updateResult.rows[0];
-
-    } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-    } finally {
-        client.release();
-    }
+    });
 };
 
 const resolveIncidentManually = async (userId, incidentId) => {
-    const client = await pool.connect();
-
-    try {
-        await client.query("BEGIN");
-
+    return withTransaction(async (client) => {
         const incidentResult = await client.query(
             `SELECT i.*
              FROM incidents i
@@ -211,16 +196,8 @@ const resolveIncidentManually = async (userId, incidentId) => {
             ]
         );
 
-        await client.query("COMMIT");
-
         return updateResult.rows[0];
-
-    } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-    } finally {
-        client.release();
-    }
+    });
 };
 
 module.exports = {
