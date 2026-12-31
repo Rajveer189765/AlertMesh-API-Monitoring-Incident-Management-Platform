@@ -1,2 +1,10 @@
+# Environment files hold secrets. Only the examples are committed.
 .env
+.env.*
+!.env.example
+
 node_modules/
+
+# Database backups contain user data.
+*.dump
+*.backup

@@ -1,0 +1,52 @@
+# Local infrastructure only. The API, worker and frontend run through npm.
+# Redis is added in Phase 2, together with the code that uses it.
+#
+#   docker compose up -d postgres              development database, port 5433
+#   docker compose up -d --wait postgres-test  throwaway test database, port 5434
+#
+# Ports 5433/5434 avoid a PostgreSQL that is already installed on 5432.
+# Binding to 127.0.0.1 keeps both off the network, so simple passwords are fine.
+
+name: alertmesh-v2
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-alertmesh_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-alertmesh}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-alertmesh_local_only}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      # PostgreSQL 18 images keep data in a versioned folder below this path.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  postgres-test:
+    image: postgres:18
+    profiles: ["test"]
+    environment:
+      POSTGRES_DB: alertmesh_test
+      POSTGRES_USER: alertmesh_test
+      POSTGRES_PASSWORD: alertmesh_test
+    # Durability is pointless for throwaway data; this makes tests faster.
+    command: ["postgres", "-c", "fsync=off", "-c", "full_page_writes=off"]
+    ports:
+      - "127.0.0.1:5434:5432"
+    tmpfs:
+      # In memory: everything disappears when the container is removed.
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres-data:
