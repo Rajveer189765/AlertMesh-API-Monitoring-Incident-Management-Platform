@@ -92,6 +92,7 @@ const Register = () => {
                             id="password"
                             type="password"
                             placeholder="Create a password"
+                            aria-describedby="password-requirements"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             required
@@ -101,8 +102,12 @@ const Register = () => {
                             Password must contain:
                         </p>
 
-                        <ul className="password-requirements">
+                        <ul id="password-requirements" className="password-requirements">
                             <li>At least 8 characters</li>
+                            <li>
+                                At most 72 bytes: 72 basic letters, digits and
+                                symbols, fewer with accents or emoji
+                            </li>
                             <li>One uppercase letter (A-Z)</li>
                             <li>One lowercase letter (a-z)</li>
                             <li>One number (0-9)</li>
