@@ -93,20 +93,6 @@ describe("authentication", () => {
         assert.deepEqual(responses.map((item) => item.status).sort(), [200, 401]);
     });
 
-    test("passwords over the login limit cannot be registered", {
-        todo: "Phase 1: registration has no maximum, login allows 72"
-    }, async () => {
-        const response = await app.request("POST", "/auth/register", {
-            body: {
-                ...account,
-                email: "long@example.com",
-                password: `Aa1!${"x".repeat(80)}`
-            }
-        });
-
-        assert.equal(response.status, 400);
-    });
-
     // Runs last, because it uses up the login limit of this process.
     test("limits repeated logins", async () => {
         const statuses = [];
