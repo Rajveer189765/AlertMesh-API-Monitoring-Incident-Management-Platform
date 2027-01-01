@@ -1,28 +1,26 @@
 
 const { z } = require("zod");
 
+const { text } = require("./common");
+
 const createServiceSchema = z.object({
-    name: z.string()
-        .trim()
+    name: text()
         .min(1, "Service name is required")
         .max(100, "Service name cannot exceed 100 characters"),
 
-    description: z.string()
-        .trim()
+    description: text()
         .max(1000, "Description cannot exceed 1000 characters")
         .nullable()
         .optional()
 }).strict();
 
 const updateServiceSchema = z.object({
-    name: z.string()
-        .trim()
+    name: text()
         .min(1, "Service name cannot be empty")
         .max(100, "Service name cannot exceed 100 characters")
         .optional(),
 
-    description: z.string()
-        .trim()
+    description: text()
         .max(1000, "Description cannot exceed 1000 characters")
         .nullable()
         .optional()

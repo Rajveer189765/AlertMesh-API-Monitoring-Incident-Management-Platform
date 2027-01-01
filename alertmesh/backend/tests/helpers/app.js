@@ -1,3 +1,4 @@
+const dns = require("node:dns/promises");
 const jwt = require("jsonwebtoken");
 
 const { createTestDatabase } = require("./database");
@@ -24,6 +25,9 @@ async function startTestApp() {
     for (const name of Object.keys(process.env)) {
         if (name.startsWith("SMTP_")) delete process.env[name];
     }
+
+    // Saving a monitor looks up its host. Tests never ask a real DNS server.
+    dns.lookup = async () => [{ address: "8.8.8.8", family: 4 }];
 
     const pool = require("../../src/config/db");
     const app = require("../../src/app");
@@ -53,6 +57,8 @@ async function startTestApp() {
     };
 
     const stop = async () => {
+        await require("../../src/services/notification.service").stopEmails();
+
         await new Promise((resolve) => {
             server.close(resolve);
             server.closeAllConnections();
@@ -61,7 +67,7 @@ async function startTestApp() {
         await database.drop();
     };
 
-    return { pool, request, stop };
+    return { baseUrl, pool, request, stop };
 }
 
 // Inserted directly: the register endpoint allows only 5 requests per hour.
@@ -116,4 +122,26 @@ async function createMonitor(pool, ownerId, overrides = {}) {
     };
 }
 
-module.exports = { startTestApp, createUser, createMonitor };
+// Claims the monitor and saves a result, like a worker, but without a request.
+async function saveResult(pool, monitorId, success) {
+    const { saveCheckResult } = require("../../src/services/monitoring.service");
+
+    const claimed = await pool.query(
+        `UPDATE monitors
+         SET claim_token = gen_random_uuid(),
+             claim_expires_at = NOW() + INTERVAL '2 minutes'
+         WHERE id = $1
+         RETURNING *`,
+        [monitorId]
+    );
+
+    return saveCheckResult(claimed.rows[0], {
+        success,
+        statusCode: success ? 200 : 503,
+        responseTimeMs: 1,
+        errorType: null,
+        errorMessage: null
+    });
+}
+
+module.exports = { startTestApp, createUser, createMonitor, saveResult };

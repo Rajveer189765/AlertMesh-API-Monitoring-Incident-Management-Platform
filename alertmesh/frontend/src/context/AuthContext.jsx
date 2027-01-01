@@ -6,66 +6,83 @@ import {
     useState
 } from "react";
 
-import api, { setAccessToken } from "../services/api";
+import api from "../services/api";
+import {
+    endSession,
+    getAccessToken,
+    getSession,
+    refreshSession,
+    signIn,
+    signOut
+} from "../services/session";
+
+// The API allows 10 refreshes per minute.
+const RETRY_DELAY_MS = 10000;
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
+    // True while the session cannot be restored because the API does not answer.
+    const [reconnecting, setReconnecting] = useState(false);
 
     useEffect(() => {
         let active = true;
+        let retryTimer;
+        const startedIn = getSession();
 
         const restoreSession = async () => {
             try {
-                const refreshResponse = await api.post("/auth/refresh");
+                if (!getAccessToken()) await refreshSession();
 
-                setAccessToken(refreshResponse.data.accessToken);
+                const response = await api.get("/auth/me");
 
-                const userResponse = await api.get("/auth/me");
-
-                if (active) {
-                    setUser(userResponse.data.user);
+                // The user may have signed out or in since then.
+                if (active && getSession() === startedIn) {
+                    setUser(response.data.user);
                 }
-            } catch {
-                setAccessToken(null);
+            } catch (error) {
+                if (!active) return;
 
-                if (active) {
-                    setUser(null);
+                if (getSession() === startedIn) {
+                    if (error.response?.status !== 401) {
+                        setReconnecting(true);
+                        retryTimer = setTimeout(restoreSession, RETRY_DELAY_MS);
+                        return;
+                    }
+
+                    endSession();
                 }
-            } finally {
-                if (active) {
-                    setLoading(false);
-                }
+            }
+
+            if (active) {
+                setReconnecting(false);
+                setLoading(false);
             }
         };
 
         restoreSession();
 
-        const handleExpired = () => {
-            setAccessToken(null);
-            setUser(null);
-        };
+        const handleExpired = () => setUser(null);
 
         window.addEventListener("auth:expired", handleExpired);
 
         return () => {
             active = false;
+            clearTimeout(retryTimer);
             window.removeEventListener("auth:expired", handleExpired);
         };
     }, []);
 
     const login = async (email, password) => {
-        const response = await api.post("/auth/login", {
-            email,
-            password
-        });
+        const signedInUser = await signIn(email, password);
 
-        setAccessToken(response.data.accessToken);
-        setUser(response.data.user);
+        setUser(signedInUser);
+        setReconnecting(false);
+        setLoading(false);
 
-        return response.data.user;
+        return signedInUser;
     };
 
     const register = async (name, email, password) => {
@@ -80,9 +97,8 @@ export const AuthProvider = ({ children }) => {
 
     const logout = async () => {
         try {
-            await api.post("/auth/logout");
+            await signOut();
         } finally {
-            setAccessToken(null);
             setUser(null);
         }
     };
@@ -92,6 +108,7 @@ export const AuthProvider = ({ children }) => {
             value={{
                 user,
                 loading,
+                reconnecting,
                 login,
                 register,
                 logout,

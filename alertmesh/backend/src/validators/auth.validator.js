@@ -1,13 +1,22 @@
 const { z } = require("zod");
 
+const { text } = require("./common");
+
+// bcrypt ignores everything after this many bytes.
+const MAX_PASSWORD_BYTES = 72;
+
 const registerSchema = z.object({
-    name: z.string().trim().min(2).max(100),
+    name: text().min(2).max(100),
     email: z.string().trim().email().max(255).transform(
         (email) => email.toLowerCase()
     ),
     password: z
     .string()
     .min(8, "Password must be at least 8 characters long")
+    .refine(
+        (password) => Buffer.byteLength(password, "utf8") <= MAX_PASSWORD_BYTES,
+        `Password must be at most ${MAX_PASSWORD_BYTES} bytes long (accented letters and emoji use several bytes)`
+    )
     .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
     .regex(/[a-z]/, "Password must contain at least one lowercase letter")
     .regex(/[0-9]/, "Password must contain at least one number")
@@ -20,11 +29,13 @@ const loginSchema = z.object({
     email: z.string().trim().email().max(255).transform(
         (email) => email.toLowerCase()
     ),
-    password: z.string().min(1).max(72)
+    // No maximum: accounts from before the limit can have a longer password.
+    password: z.string().min(1)
 });
 
 
 module.exports = {
+    MAX_PASSWORD_BYTES,
     registerSchema,
     loginSchema
 };

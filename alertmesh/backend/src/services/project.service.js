@@ -1,5 +1,8 @@
 
+const crypto = require("node:crypto");
+
 const pool = require("../config/db");
+const { withTransaction } = require("../db/transaction");
 
 const createProject = async (userId, projectData) => {
     const { name, description, timezone } = projectData;
@@ -8,21 +11,21 @@ const createProject = async (userId, projectData) => {
         .toLowerCase()
         .trim()
         .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "")
-        .slice(0, 85) || "project";
+        .slice(0, 85)
+        .replace(/^-|-$/g, "") || "project";
 
-    const client = await pool.connect();
-
-    try {
-        await client.query("BEGIN");
-
+    return withTransaction(async (client) => {
         let project = null;
 
-        // Handle globally unique project slugs safely.
-        for (let attempt = 0; attempt < 10; attempt++) {
-            const slug = attempt === 0
-                ? baseSlug
-                : `${baseSlug}-${attempt + 1}`;
+        // Slugs are unique across all users. After "name" and "name-2" to
+        // "name-10", a random ending is used, so popular names cannot run out.
+        // If another transaction is creating the same slug, the insert waits for
+        // it, and then either succeeds or returns no row.
+        for (let attempt = 1; attempt <= 15; attempt++) {
+            let slug = baseSlug;
+
+            if (attempt > 10) slug += `-${crypto.randomBytes(4).toString("hex")}`;
+            else if (attempt > 1) slug += `-${attempt}`;
 
             const result = await client.query(
                 `INSERT INTO projects (
@@ -69,17 +72,8 @@ const createProject = async (userId, projectData) => {
             [project.id, userId]
         );
 
-        await client.query("COMMIT");
-
         return project;
-
-    } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-
-    } finally {
-        client.release();
-    }
+    });
 };
 
 

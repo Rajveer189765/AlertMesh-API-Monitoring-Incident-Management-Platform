@@ -3,6 +3,15 @@ const { fetch } = require("undici");
 const { validateMonitorUrl } = require("../utils/url-validator");
 const { createPinnedDispatcher } = require("../utils/pinned-dispatcher");
 
+// Rejects when the signal does. Needed for DNS lookups, which cannot be
+// cancelled; a late answer is ignored.
+function beforeDeadline(promise, signal) {
+    return new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        promise.then(resolve, reject);
+    });
+}
+
 async function performHealthCheck(
     url,
     expectedStatusCode = 200,
@@ -11,11 +20,14 @@ async function performHealthCheck(
 ) {
     const startTime = performance.now();
 
+    // One limit for the whole check: DNS, connection and response.
+    const signal = AbortSignal.timeout(timeoutMs);
+
     let dispatcher;
 
     try {
         // 1. Validate URL and resolve DNS
-        const validation = await validateMonitorUrl(url);
+        const validation = await beforeDeadline(validateMonitorUrl(url), signal);
 
         if (!validation.valid) {
             return {
@@ -35,14 +47,15 @@ async function performHealthCheck(
         // 3. Create DNS-pinned dispatcher
         dispatcher = createPinnedDispatcher(
             hostname,
-            validation.addresses
+            validation.addresses,
+            signal
         );
 
         // 4. Perform HTTP request through Undici
         const response = await fetch(url, {
             method,
             dispatcher,
-            signal: AbortSignal.timeout(timeoutMs),
+            signal,
             redirect: "manual"
         });
 
@@ -51,6 +64,19 @@ async function performHealthCheck(
 
         if (response.body) {
             await response.body.cancel().catch(() => { });
+        }
+
+        // Three digits are enough for HTTP, but only these have a meaning, and
+        // the database accepts no others. Not storing the check would hide the
+        // outage.
+        if (response.status < 100 || response.status > 599) {
+            return {
+                success: false,
+                statusCode: null,
+                responseTimeMs: responseTime,
+                errorType: "INVALID_STATUS",
+                errorMessage: `The server answered with the invalid status code ${response.status}`
+            };
         }
 
         return {
@@ -66,6 +92,17 @@ async function performHealthCheck(
             error.name === "TimeoutError" ||
             error.name === "AbortError";
 
+        // Set by the pinned dispatcher; fetch wraps connection errors.
+        if (error.cause?.code === "BLOCKED_IP_ADDRESS") {
+            return {
+                success: false,
+                statusCode: null,
+                responseTimeMs: Math.round(performance.now() - startTime),
+                errorType: error.cause.code,
+                errorMessage: error.cause.message
+            };
+        }
+
         return {
             success: false,
             statusCode: null,
@@ -77,9 +114,10 @@ async function performHealthCheck(
         };
 
     } finally {
-        // 6. Release dispatcher resources
+        // 6. Release dispatcher resources. close() would wait for a
+        // connection attempt that is still running, past the deadline.
         if (dispatcher) {
-            await dispatcher.close();
+            await dispatcher.destroy();
         }
     }
 }

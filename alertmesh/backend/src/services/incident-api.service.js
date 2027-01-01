@@ -1,5 +1,6 @@
 
 const pool = require("../config/db");
+const { withTransaction } = require("../db/transaction");
 
 const getIncidents = async (userId) => {
     const result = await pool.query(
@@ -71,11 +72,7 @@ const getIncidentById = async (userId, incidentId) => {
 };
 
 const acknowledgeIncident = async (userId, incidentId) => {
-    const client = await pool.connect();
-
-    try {
-        await client.query("BEGIN");
-
+    return withTransaction(async (client) => {
         const incidentResult = await client.query(
             `SELECT i.*
              FROM incidents i
@@ -125,9 +122,10 @@ const acknowledgeIncident = async (userId, incidentId) => {
                 incident_id,
                 actor_user_id,
                 event_type,
-                message
+                message,
+                created_at
              )
-             VALUES ($1, $2, 'ACKNOWLEDGED', $3)`,
+             VALUES ($1, $2, 'ACKNOWLEDGED', $3, clock_timestamp())`,
             [
                 incidentId,
                 userId,
@@ -135,27 +133,18 @@ const acknowledgeIncident = async (userId, incidentId) => {
             ]
         );
 
-        await client.query("COMMIT");
-
         return updateResult.rows[0];
-
-    } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-    } finally {
-        client.release();
-    }
+    });
 };
 
 const resolveIncidentManually = async (userId, incidentId) => {
-    const client = await pool.connect();
-
-    try {
-        await client.query("BEGIN");
-
-        const incidentResult = await client.query(
-            `SELECT i.*
-             FROM incidents i
+    return withTransaction(async (client) => {
+        // Same order as the worker: first the monitor, then its incident.
+        // Otherwise each could wait forever for what the other one holds.
+        const monitorResult = await client.query(
+            `SELECT m.id
+             FROM monitors m
+             JOIN incidents i ON i.monitor_id = m.id
              WHERE i.id = $1
                AND EXISTS (
                    SELECT 1
@@ -166,15 +155,21 @@ const resolveIncidentManually = async (userId, incidentId) => {
                    WHERE p.id = i.project_id
                      AND (p.owner_id = $2 OR pm.user_id = $2)
                )
-             FOR UPDATE`,
+             FOR UPDATE OF m`,
             [incidentId, userId]
         );
 
-        if (incidentResult.rows.length === 0) {
+        if (monitorResult.rows.length === 0) {
             const error = new Error("Incident not found");
             error.statusCode = 404;
             throw error;
         }
+
+        // Still there: deleting it requires the monitor, which is now locked.
+        const incidentResult = await client.query(
+            "SELECT * FROM incidents WHERE id = $1 FOR UPDATE",
+            [incidentId]
+        );
 
         const incident = incidentResult.rows[0];
 
@@ -196,14 +191,25 @@ const resolveIncidentManually = async (userId, incidentId) => {
             [incidentId, userId]
         );
 
+        // If the outage continues, the incident is reopened, but only after
+        // another full failure threshold.
+        await client.query(
+            `UPDATE monitors
+             SET consecutive_failures = 0,
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [incident.monitor_id]
+        );
+
         await client.query(
             `INSERT INTO incident_events (
                 incident_id,
                 actor_user_id,
                 event_type,
-                message
+                message,
+                created_at
              )
-             VALUES ($1, $2, 'RESOLVED', $3)`,
+             VALUES ($1, $2, 'RESOLVED', $3, clock_timestamp())`,
             [
                 incidentId,
                 userId,
@@ -211,16 +217,8 @@ const resolveIncidentManually = async (userId, incidentId) => {
             ]
         );
 
-        await client.query("COMMIT");
-
         return updateResult.rows[0];
-
-    } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-    } finally {
-        client.release();
-    }
+    });
 };
 
 module.exports = {

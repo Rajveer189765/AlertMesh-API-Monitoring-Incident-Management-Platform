@@ -4,22 +4,19 @@ const {
     getMonitorStats
 } = require("../services/monitor-history.service");
 
-const getChecks = async (req, res) => {
-    const limit = Number.parseInt(req.query.limit ?? "20", 10);
-    const offset = Number.parseInt(req.query.offset ?? "0", 10);
+const { paginationSchema } = require("../validators/common");
 
-    if (
-        !Number.isInteger(limit) ||
-        limit < 1 ||
-        limit > 100 ||
-        !Number.isInteger(offset) ||
-        offset < 0
-    ) {
+const getChecks = async (req, res) => {
+    const validation = paginationSchema.safeParse(req.query);
+
+    if (!validation.success) {
         return res.status(400).json({
             success: false,
             message: "Limit must be 1-100 and offset must be 0 or greater."
         });
     }
+
+    const { limit, offset } = validation.data;
 
     try {
         const result = await getMonitorChecks(

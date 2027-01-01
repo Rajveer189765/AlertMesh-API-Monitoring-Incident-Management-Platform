@@ -48,9 +48,28 @@ Extra tables or columns are listed for review but do not block the baseline.
 To undo a baseline, drop `schema_migrations`. No application table is involved.
 Do this only if no later migration has been applied.
 
+## Migration 006 and duplicate incidents
+
+006 allows only one active incident per monitor. If a monitor already has
+several, it stops, lists the monitor and incident IDs, and changes nothing.
+
+Decide which incident to keep, resolve the others in the application, and run
+`npm run migrate` again. It never resolves or deletes incidents itself.
+
+## Migrations 007 and 008 and the order of an upgrade
+
+Both only add a column, which the new API needs for signing in and refreshing.
+
+1. Stop every old API and worker that uses the database.
+2. Run `npm run migrate`.
+3. Start only the new version.
+
+The old API must not run after 007: it accepts new passwords of more than 72
+bytes, and the new version then refuses to sign those accounts in.
+
 ## Adding a migration
 
-1. Create the next number, e.g. `006_short_description.sql`.
+1. Create the next number, currently `009_short_description.sql`.
 2. Do not write `BEGIN` or `COMMIT`; the runner adds the transaction. Statements
    that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY`, are
    not supported.

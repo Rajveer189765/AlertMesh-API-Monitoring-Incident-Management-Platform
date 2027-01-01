@@ -1,9 +1,11 @@
 const { z } = require("zod");
 
+const { text, url } = require("./common");
+
 const createMonitorSchema = z.object({
     serviceId: z.string().uuid(),
-    name: z.string().trim().min(1).max(100),
-    url: z.string().url().max(2048),
+    name: text().min(1).max(100),
+    url: url(),
     method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).default("GET"),
     expectedStatusCode: z.number().int().min(100).max(599).default(200),
     timeoutMs: z.number().int().min(1).max(60000).default(5000),
@@ -13,8 +15,8 @@ const createMonitorSchema = z.object({
 });
 
 const updateMonitorSchema = z.object({
-    name: z.string().trim().min(1).max(100).optional(),
-    url: z.string().url().max(2048).optional(),
+    name: text().min(1).max(100).optional(),
+    url: url().optional(),
 
     method: z.enum([
         "GET",

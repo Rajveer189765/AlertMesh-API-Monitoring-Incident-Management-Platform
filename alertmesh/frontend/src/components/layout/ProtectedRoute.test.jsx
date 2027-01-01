@@ -44,6 +44,4 @@ describe("ProtectedRoute", () => {
 
         expect(screen.getByText("Private page")).toBeTruthy();
     });
-
-    it.todo("Phase 1: a StrictMode reload keeps the user signed in");
 });

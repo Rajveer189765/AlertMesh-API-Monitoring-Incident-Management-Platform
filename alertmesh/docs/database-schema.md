@@ -17,7 +17,7 @@ notifications >── users, projects, incidents (optional)
 | `projects`, `project_members` | Ownership and roles (`OWNER`, `ADMIN`, `MEMBER`) |
 | `services`, `monitors` | What is monitored, its schedule, status and worker claim |
 | `monitor_checks` | One row per health check |
-| `incidents`, `incident_events` | Outages and their timelines |
+| `incidents`, `incident_events` | Outages and their timelines; at most one active incident per monitor |
 | `notifications` | One row per user and channel (`EMAIL`, `IN_APP`) |
 | `project_invitations`, `on_call_schedules`, `webhooks` | Not used by the code yet |
 | `schema_migrations` | Migration history, created by the runner |

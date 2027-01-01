@@ -8,12 +8,16 @@ Success: `{ "success": true, ... }`. Failure:
 
 All routes except health, register, login, refresh and logout need
 `Authorization: Bearer <access token>`. Resources that the user cannot access
-return 404, so their existence is not revealed.
+return 404, so their existence is not revealed. Members without the
+necessary role get a 403; see [permissions](permissions.md).
+
+An invalid ID, query or body returns 400, a body over 100 kB returns 413, and an
+unknown route returns 404. All of them use the failure format above.
 
 | Method and path | Purpose |
 |---|---|
 | `GET /health`, `GET /health/db` | API and database status |
-| `POST /auth/register` | Create an account (5 per hour per IP) |
+| `POST /auth/register` | Create an account; password of 8 characters to 72 bytes (5 per hour per IP) |
 | `POST /auth/login` | Sign in (5 per minute per IP, 10 per minute per account) |
 | `POST /auth/refresh` | New access token from the cookie (10 per minute per IP) |
 | `POST /auth/logout` | Revoke the session (10 per minute per IP) |
@@ -23,7 +27,7 @@ return 404, so their existence is not revealed.
 | `GET`, `POST /projects/:projectId/services` | List, create (create: owner or admin) |
 | `GET`, `PATCH`, `DELETE /services/:serviceId` | Read, update, delete (changes: owner or admin) |
 | `GET`, `POST /monitors` | List, create |
-| `GET`, `PATCH`, `DELETE /monitors/:monitorId` | Read, update, delete |
+| `GET`, `PATCH`, `DELETE /monitors/:monitorId` | Read, update, delete (changes: owner or admin) |
 | `GET /monitors/:monitorId/checks?limit&offset` | Check history (limit 1-100, default 20) |
 | `GET /monitors/:monitorId/stats?period` | Uptime and response times (`24h`, `7d`, `30d`) |
 | `GET /monitors/:monitorId/chart?period` | Averages per hour, or per day for `30d` |
@@ -41,7 +45,7 @@ return 404, so their existence is not revealed.
 |---|---|---|
 | `serviceId` | UUID, only when creating | required |
 | `name` | 1-100 characters | required |
-| `url` | up to 2048 characters | required |
+| `url` | public `http` or `https` address, up to 2048 characters, no credentials | required |
 | `method` | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` | `GET` |
 | `expectedStatusCode` | 100-599 | 200 |
 | `timeoutMs` | 1-60000 | 5000 |

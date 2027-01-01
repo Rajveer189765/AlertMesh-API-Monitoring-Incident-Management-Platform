@@ -8,15 +8,12 @@ const {
     markAllNotificationsAsRead
 } = require("../services/notification-api.service");
 
+const { paginationSchema } = require("../validators/common");
+
 const notificationIdSchema = z.string().uuid();
 
 const getAll = async (req, res) => {
-    const querySchema = z.object({
-        limit: z.coerce.number().int().min(1).max(100).default(20),
-        offset: z.coerce.number().int().min(0).default(0)
-    });
-
-    const validation = querySchema.safeParse(req.query);
+    const validation = paginationSchema.safeParse(req.query);
 
     if (!validation.success) {
         return res.status(400).json({

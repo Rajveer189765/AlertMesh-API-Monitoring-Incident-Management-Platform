@@ -25,7 +25,12 @@ const getTransporter = () => {
         auth: {
             user: SMTP_USER,
             pass: SMTP_PASS.replace(/\s/g, "")
-        }
+        },
+        // The defaults are up to ten minutes. notification.service.js also
+        // limits the total time.
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000
     });
 
     return transporter;

@@ -19,7 +19,7 @@ const getMonitorChart = async (userId, monitorId, period) => {
         }
     };
 
-    const config = periodConfig[period];
+    const config = Object.hasOwn(periodConfig, period) && periodConfig[period];
 
     if (!config) {
         const error = new Error("Invalid period. Use 24h, 7d, or 30d.");

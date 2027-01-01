@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const { after, before, beforeEach, describe, test } = require("node:test");
 
-const { createMonitor, createUser, startTestApp } = require("./helpers/app");
+const { createMonitor, createUser, saveResult, startTestApp } = require("./helpers/app");
 
 describe("monitoring and incidents", () => {
     let app;
@@ -10,7 +10,6 @@ describe("monitoring and incidents", () => {
     let monitor;
 
     // Loaded in before(): these modules open the database pool.
-    let updateMonitorStatus;
     let claims;
     let performHealthCheck;
     let validateMonitorUrl;
@@ -19,7 +18,6 @@ describe("monitoring and incidents", () => {
         app = await startTestApp();
         owner = await createUser(app.pool, "owner");
 
-        ({ updateMonitorStatus } = require("../src/services/monitor-status.service"));
         claims = require("../src/services/monitor-claim.service");
         ({ performHealthCheck } = require("../src/services/health-check.service"));
         ({ validateMonitorUrl } = require("../src/utils/url-validator"));
@@ -55,7 +53,7 @@ describe("monitoring and incidents", () => {
     const check = async (...results) => {
         let updated;
         for (const success of results) {
-            updated = await updateMonitorStatus(monitor.id, success);
+            ({ monitor: updated } = await saveResult(app.pool, monitor.id, success));
         }
         return updated;
     };
@@ -139,9 +137,7 @@ describe("monitoring and incidents", () => {
         );
     });
 
-    test("manual resolve during an outage does not silence later alerts", {
-        todo: "Phase 1: the incident should reopen after another full threshold"
-    }, async () => {
+    test("manual resolve during an outage does not silence later alerts", async () => {
         await check(false, false, false);
         const [incident] = await getIncidents();
         assert.equal((await incidentAction(incident.id, "resolve")).status, 200);
@@ -168,14 +164,14 @@ describe("monitoring and incidents", () => {
     test("only the claim owner can release a monitor", async () => {
         const [claimed] = await claims.claimDueMonitors(1);
 
+        const release = (claim) =>
+            claims.completeMonitorClaim(app.pool, claim, { checked: true });
+
         assert.equal(
-            await claims.completeMonitorClaim(claimed.id, "00000000-0000-4000-8000-000000000000"),
+            await release({ ...claimed, claim_token: "00000000-0000-4000-8000-000000000000" }),
             false
         );
-        assert.equal(
-            await claims.completeMonitorClaim(claimed.id, claimed.claim_token),
-            true
-        );
+        assert.equal(await release(claimed), true);
         assert.deepEqual(await claims.claimDueMonitors(1), []);
     });
 
@@ -225,9 +221,7 @@ describe("monitoring and incidents", () => {
         assert.equal((await validateMonitorUrl("http://8.8.8.8/")).valid, true);
     });
 
-    test("blocks embedded IPv4 and special-use addresses", {
-        todo: "Phase 1: confirmed SSRF bypasses"
-    }, async () => {
+    test("blocks embedded IPv4 and special-use addresses", async () => {
         const accepted = [];
 
         for (const host of [

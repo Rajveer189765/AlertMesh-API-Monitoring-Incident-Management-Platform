@@ -1,19 +1,15 @@
 
 const pool = require("../config/db");
 
+// Without internal fields, such as the reason why an email failed.
+const PUBLIC_COLUMNS = `
+    id, project_id, incident_id, channel, title, message,
+    status, read_at, sent_at, created_at
+`;
+
 async function getNotifications(userId, limit = 20, offset = 0) {
     const result = await pool.query(
-        `SELECT
-            id,
-            project_id,
-            incident_id,
-            channel,
-            title,
-            message,
-            status,
-            read_at,
-            sent_at,
-            created_at
+        `SELECT ${PUBLIC_COLUMNS}
          FROM notifications
          WHERE user_id = $1
            AND channel = 'IN_APP'
@@ -56,7 +52,7 @@ async function markNotificationAsRead(userId, notificationId) {
          WHERE id = $1
            AND user_id = $2
            AND channel = 'IN_APP'
-         RETURNING *`,
+         RETURNING ${PUBLIC_COLUMNS}`,
         [notificationId, userId]
     );
 

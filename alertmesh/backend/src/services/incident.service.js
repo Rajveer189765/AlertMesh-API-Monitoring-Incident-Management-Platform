@@ -48,12 +48,11 @@ const createNotifications = async (
         [projectId, incidentId, title, message, channel, status]
     );
 
-    console.log(
-        `[NOTIFICATION] Created ${result.rows.length} ${channel} notification(s) for incident ${incidentId}`
-    );
-
     return result.rows.map((row) => row.id);
 };
+
+// Events use clock_timestamp(). NOW() is the start of the transaction, so an
+// event that waited for a lock would appear before what it waited for.
 
 async function createIncident(client, monitor) {
     const existingIncident = await client.query(
@@ -106,9 +105,10 @@ async function createIncident(client, monitor) {
         `INSERT INTO incident_events (
             incident_id,
             event_type,
-            message
+            message,
+            created_at
          )
-         VALUES ($1, 'CREATED', $2)`,
+         VALUES ($1, 'CREATED', $2, clock_timestamp())`,
         [incident.id, eventMessage]
     );
 
@@ -145,6 +145,92 @@ async function createIncident(client, monitor) {
 
     return {
         incident,
+        notificationIds: emailNotificationIds
+    };
+}
+
+// Called when a monitor that is still DOWN reached its failure threshold again.
+// That matters only after a manual resolve: the outage was not over, so its
+// incident is reopened. Expects the monitor to be locked by the caller.
+async function reopenIncident(client, monitor) {
+    // An active incident comes first. Otherwise the latest one belongs to this
+    // outage, because the monitor has been DOWN since it was created.
+    const latestIncident = await client.query(
+        `SELECT id, project_id, status
+         FROM incidents
+         WHERE monitor_id = $1
+         ORDER BY (status <> 'RESOLVED') DESC, created_at DESC, id DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [monitor.id]
+    );
+
+    const incident = latestIncident.rows[0];
+
+    if (!incident) return createIncident(client, monitor);
+
+    if (incident.status !== "RESOLVED") {
+        return { incident, notificationIds: [] };
+    }
+
+    // The earlier acknowledgement and resolution stay in the timeline.
+    const reopened = await client.query(
+        `UPDATE incidents
+         SET status = 'OPEN',
+             acknowledged_at = NULL,
+             resolved_at = NULL,
+             resolved_by_user_id = NULL,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [incident.id]
+    );
+
+    await client.query(
+        `INSERT INTO incident_events (
+            incident_id,
+            event_type,
+            message,
+            created_at
+         )
+         VALUES ($1, 'REOPENED', $2, clock_timestamp())`,
+        [
+            incident.id,
+            `Monitor "${monitor.name}" is still failing and reached its failure threshold again.`
+        ]
+    );
+
+    const notificationTitle =
+        `AlertMesh: ${monitor.name} is still DOWN`;
+
+    const notificationMessage =
+        `Your monitor "${monitor.name}" is still DOWN, so its incident was reopened.\n\n` +
+        `URL: ${monitor.url}\n` +
+        `Incident ID: ${incident.id}\n\n` +
+        `Please investigate this incident.`;
+
+    const emailNotificationIds = await createNotifications(
+        client,
+        incident.project_id,
+        incident.id,
+        notificationTitle,
+        notificationMessage,
+        "EMAIL",
+        "PENDING"
+    );
+
+    await createNotifications(
+        client,
+        incident.project_id,
+        incident.id,
+        notificationTitle,
+        notificationMessage,
+        "IN_APP",
+        "SENT"
+    );
+
+    return {
+        incident: reopened.rows[0],
         notificationIds: emailNotificationIds
     };
 }
@@ -186,9 +272,10 @@ async function resolveIncident(client, monitorId, monitorName) {
         `INSERT INTO incident_events (
             incident_id,
             event_type,
-            message
+            message,
+            created_at
          )
-         VALUES ($1, 'RESOLVED', $2)`,
+         VALUES ($1, 'RESOLVED', $2, clock_timestamp())`,
         [incident.id, eventMessage]
     );
 
@@ -228,5 +315,6 @@ async function resolveIncident(client, monitorId, monitorName) {
 
 module.exports = {
     createIncident,
+    reopenIncident,
     resolveIncident
 };
