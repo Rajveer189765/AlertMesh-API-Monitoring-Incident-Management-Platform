@@ -66,6 +66,19 @@ async function performHealthCheck(
             await response.body.cancel().catch(() => { });
         }
 
+        // Three digits are enough for HTTP, but only these have a meaning, and
+        // the database accepts no others. Not storing the check would hide the
+        // outage.
+        if (response.status < 100 || response.status > 599) {
+            return {
+                success: false,
+                statusCode: null,
+                responseTimeMs: responseTime,
+                errorType: "INVALID_STATUS",
+                errorMessage: `The server answered with the invalid status code ${response.status}`
+            };
+        }
+
         return {
             success: response.status === expectedStatusCode,
             statusCode: response.status,
