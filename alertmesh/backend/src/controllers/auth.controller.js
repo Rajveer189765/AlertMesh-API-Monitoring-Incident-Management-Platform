@@ -8,6 +8,7 @@ const {
 const { registerSchema } = require("../validators/auth.validator");
 const { loginSchema } = require("../validators/auth.validator");
 const pool = require("../config/db");
+const { usesSecureCookies } = require("../config/env");
 
 const register = async (req, res) => {
     const validation = registerSchema.safeParse(req.body);
@@ -111,7 +112,7 @@ const login = async (req, res) => {
 
         res.cookie("refreshToken", result.refreshToken, {
             httpOnly: true,
-            secure: process.env.NODE_ENV === "production",
+            secure: usesSecureCookies(),
             sameSite: "lax",
             maxAge: 7 * 24 * 60 * 60 * 1000,
             path: "/api/auth"
@@ -148,7 +149,7 @@ const refresh = async (req, res) => {
 
         res.cookie("refreshToken", result.refreshToken, {
             httpOnly: true,
-            secure: process.env.NODE_ENV === "production",
+            secure: usesSecureCookies(),
             sameSite: "lax",
             maxAge: 7 * 24 * 60 * 60 * 1000,
             path: "/api/auth"
@@ -182,7 +183,7 @@ const logout = async (req, res) => {
 
         res.clearCookie("refreshToken", {
             httpOnly: true,
-            secure: process.env.NODE_ENV === "production",
+            secure: usesSecureCookies(),
             sameSite: "lax",
             path: "/api/auth"
         });

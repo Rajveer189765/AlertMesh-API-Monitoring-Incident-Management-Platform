@@ -44,6 +44,30 @@ function getTrustProxy(env = process.env) {
     return /^\d+$/.test(value) ? Number(value) : splitList(value);
 }
 
+// Optional time limits. An empty value means the default.
+const TIME_LIMITS = {
+    SHUTDOWN_TIMEOUT_SECONDS: { min: 1, max: 600, default: 20 },
+    EMAIL_RECOVERY_WINDOW_MINUTES: { min: 1, max: 7 * 24 * 60, default: 60 }
+};
+
+function getTimeLimit(name, env = process.env) {
+    const { min, max, default: defaultValue } = TIME_LIMITS[name];
+
+    if (!env[name]) return defaultValue;
+
+    if (!isWholeNumber(env[name], min, max)) {
+        throw new Error(`${name} must be a whole number from ${min} to ${max}`);
+    }
+
+    return Number(env[name]);
+}
+
+// Browsers send Secure cookies only over https, which local development does not
+// have. checkEnvironment warns if this looks wrong.
+function usesSecureCookies(env = process.env) {
+    return env.NODE_ENV === "production";
+}
+
 // Lists all problems at once. Messages name the variable but never its value,
 // because it could be a secret in the wrong place.
 // api: false checks only what the worker needs.
@@ -64,6 +88,14 @@ function checkEnvironment(env, { api = true } = {}) {
         errors.push("DB_PORT is required");
     } else if (!isWholeNumber(env.DB_PORT, 1, 65535)) {
         errors.push("DB_PORT must be a port number");
+    }
+
+    for (const name of api ? ["SHUTDOWN_TIMEOUT_SECONDS"] : Object.keys(TIME_LIMITS)) {
+        try {
+            getTimeLimit(name, env);
+        } catch (error) {
+            errors.push(error.message);
+        }
     }
 
     if (!api) {
@@ -100,6 +132,16 @@ function checkEnvironment(env, { api = true } = {}) {
         errors.push("CORS_ORIGIN must use https in production");
     }
 
+    if (!usesSecureCookies(env)) {
+        const effect = "so the refresh cookie is sent without Secure and the production checks are off";
+
+        if (!env.NODE_ENV) {
+            warnings.push(`NODE_ENV is not set, ${effect}. Set it to production when deployed`);
+        } else if (getCorsOrigins(env).some((item) => item.startsWith("https:"))) {
+            warnings.push(`NODE_ENV is not production although CORS_ORIGIN uses https, ${effect}`);
+        }
+    }
+
     const proxy = getTrustProxy(env);
 
     // "true" would believe every client: anyone could invent an IP address and
@@ -131,6 +173,8 @@ function requireValidEnvironment(options) {
 module.exports = {
     checkEnvironment,
     getCorsOrigins,
+    getTimeLimit,
     getTrustProxy,
-    requireValidEnvironment
+    requireValidEnvironment,
+    usesSecureCookies
 };

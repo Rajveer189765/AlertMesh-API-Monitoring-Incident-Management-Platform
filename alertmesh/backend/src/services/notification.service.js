@@ -1,4 +1,5 @@
 
+const { getTimeLimit } = require("../config/env");
 const { withTransaction } = require("../db/transaction");
 const { settlesWithin } = require("../utils/settles-within");
 const { sendEmail } = require("./email.service");
@@ -7,25 +8,9 @@ const { sendEmail } = require("./email.service");
 // transaction (config/db.js), or a sent email could not be recorded.
 const SEND_TIMEOUT_MS = 20000;
 
-const DEFAULT_WINDOW_MINUTES = 60;
-const MAX_WINDOW_MINUTES = 7 * 24 * 60;
-
 let stopped = false;
 let requested = false;
 let current = null;
-
-function getRecoveryWindowMinutes() {
-    const value = process.env.EMAIL_RECOVERY_WINDOW_MINUTES || DEFAULT_WINDOW_MINUTES;
-    const minutes = Number(value);
-
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_WINDOW_MINUTES) {
-        throw new Error(
-            `EMAIL_RECOVERY_WINDOW_MINUTES must be a whole number from 1 to ${MAX_WINDOW_MINUTES}`
-        );
-    }
-
-    return minutes;
-}
 
 async function sendWithTimeout(notification) {
     const sending = sendEmail({
@@ -59,7 +44,7 @@ const markFailed = (client, id, reason) => client.query(
 //
 // now: only for tests; normally the clock of the database is used.
 async function processNextEmail({ now = null } = {}) {
-    const windowMinutes = getRecoveryWindowMinutes();
+    const windowMinutes = getTimeLimit("EMAIL_RECOVERY_WINDOW_MINUTES");
 
     return withTransaction(async (client) => {
         // All comparisons are between points in time (TIMESTAMPTZ), so they do
@@ -165,7 +150,6 @@ function stopEmails() {
 }
 
 module.exports = {
-    getRecoveryWindowMinutes,
     processNextEmail,
     processPendingEmails,
     stopEmails

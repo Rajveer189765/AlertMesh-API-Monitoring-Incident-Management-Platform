@@ -1,26 +1,16 @@
 const pool = require("../config/db");
+const { getTimeLimit } = require("../config/env");
 const { settlesWithin } = require("./settles-within");
 
-// Releasing claims and closing the pool can add 6 seconds. Together this stays
-// below the 30 seconds that Kubernetes waits by default before it kills.
-const DEFAULT_TIMEOUT_SECONDS = 20;
+// Releasing claims and closing the pool can add 6 seconds to the limit in
+// SHUTDOWN_TIMEOUT_SECONDS. With its default of 20, this stays below the 30
+// seconds that Kubernetes waits by default before it kills.
 const POOL_TIMEOUT_MS = 3000;
-
-function getShutdownTimeoutMs() {
-    const value = process.env.SHUTDOWN_TIMEOUT_SECONDS || DEFAULT_TIMEOUT_SECONDS;
-    const seconds = Number(value);
-
-    if (!Number.isInteger(seconds) || seconds < 1 || seconds > 600) {
-        throw new Error("SHUTDOWN_TIMEOUT_SECONDS must be a whole number from 1 to 600");
-    }
-
-    return seconds * 1000;
-}
 
 // Calls stop(timeoutMs) on the first SIGTERM or SIGINT, then closes the
 // database pool and exits. stop() resolves with true if all work was finished.
 function exitOnSignals(name, stop) {
-    const timeoutMs = getShutdownTimeoutMs();
+    const timeoutMs = getTimeLimit("SHUTDOWN_TIMEOUT_SECONDS") * 1000;
     let shuttingDown = false;
 
     const shutDown = async (signal) => {

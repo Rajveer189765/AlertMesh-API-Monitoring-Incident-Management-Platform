@@ -9,11 +9,7 @@ const {
     completeMonitorClaim
 } = require("../services/monitor-claim.service");
 const { executeMonitorCheck } = require("../services/monitoring.service");
-const {
-    getRecoveryWindowMinutes,
-    processPendingEmails,
-    stopEmails
-} = require("../services/notification.service");
+const { processPendingEmails, stopEmails } = require("../services/notification.service");
 const { settlesWithin } = require("../utils/settles-within");
 const { exitOnSignals } = require("../utils/shutdown");
 
@@ -133,9 +129,6 @@ function createWorker() {
 }
 
 if (require.main === module) {
-    // Reports a wrong setting now instead of at the first email.
-    getRecoveryWindowMinutes();
-
     const worker = createWorker();
     exitOnSignals("AlertMesh worker", worker.stop);
     worker.start();

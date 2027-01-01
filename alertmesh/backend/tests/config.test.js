@@ -42,10 +42,14 @@ describe("environment check", () => {
         [production, "CORS_ORIGIN", ["", "http://app.example.com"]],
         [valid, "TRUST_PROXY", ["true", "-1", "1.5", "99", "abc", "10.0.0.0/99", "10.0.0.1,abc"]],
         [valid, "SMTP_SECURE", ["True", "1"], { api: false }],
-        [valid, "SMTP_PORT", ["abc", "0"], { api: false }]
+        [valid, "SMTP_PORT", ["abc", "0"], { api: false }],
+        [valid, "SHUTDOWN_TIMEOUT_SECONDS", ["abc", "0", "-5", "601", "1.5", "20s", " "]],
+        [valid, "SHUTDOWN_TIMEOUT_SECONDS", ["abc", "0", "601"], { api: false }],
+        [valid, "EMAIL_RECOVERY_WINDOW_MINUTES", ["abc", "0", "-5", "10081", "1.5", "1h", " "], { api: false }]
     ];
     for (const [env, name, values, options] of invalid) {
-        test(`${env.NODE_ENV}: rejects wrong values of ${name}`, () => {
+        const process = options ? "worker" : "API";
+        test(`${env.NODE_ENV}, ${process}: rejects wrong values of ${name}`, () => {
             for (const value of values) {
                 const errors = problems({ ...env, [name]: value }, options);
                 assert.equal(errors.length, 1, `${name}=${value}: ${errors}`);
@@ -54,11 +58,27 @@ describe("environment check", () => {
         });
     }
 
+    test("optional time limits may be missing, empty or at their limits", () => {
+        const names = { SHUTDOWN_TIMEOUT_SECONDS: 600, EMAIL_RECOVERY_WINDOW_MINUTES: 10080 };
+        for (const [name, max] of Object.entries(names)) {
+            for (const value of [undefined, "", "1", String(max)]) {
+                for (const api of [true, false]) {
+                    assert.deepEqual(problems({ ...valid, [name]: value }, { api }), []);
+                }
+            }
+        }
+    });
+
+    test("the API ignores the email setting of the worker", () => {
+        assert.deepEqual(problems({ ...valid, EMAIL_RECOVERY_WINDOW_MINUTES: "abc" }), []);
+    });
+
     test("messages never contain a secret", () => {
         const { errors } = load().checkEnvironment({
-            ...production, JWT_SECRET: "hunter2", DB_PORT: "hunter2", CORS_ORIGIN: "http://u:hunter2@a.com"
+            ...production, JWT_SECRET: "hunter2", DB_PORT: "hunter2", CORS_ORIGIN: "http://u:hunter2@a.com",
+            SHUTDOWN_TIMEOUT_SECONDS: "hunter2"
         });
-        assert.equal(errors.length, 3);
+        assert.equal(errors.length, 4);
         assert.doesNotMatch(errors.join(), /hunter2/);
     });
 
@@ -66,6 +86,41 @@ describe("environment check", () => {
         const { errors, warnings } = load().checkEnvironment({ ...valid, JWT_SECRET: "short" });
         assert.deepEqual(errors, []);
         assert.match(warnings[0], /^JWT_SECRET /);
+    });
+
+    test("warns if NODE_ENV is unset, because cookies are then not Secure", () => {
+        for (const NODE_ENV of [undefined, ""]) {
+            const { errors, warnings } = load().checkEnvironment({ ...valid, NODE_ENV });
+            assert.deepEqual(errors, []);
+            assert.equal(warnings.length, 1);
+            assert.match(warnings[0], /^NODE_ENV is not set.*Secure/);
+        }
+    });
+
+    test("warns if the frontend uses https but cookies are not Secure", () => {
+        const CORS_ORIGIN = "http://localhost:5173,https://app.example.com";
+        for (const NODE_ENV of ["development", "test", undefined]) {
+            const { errors, warnings } = load().checkEnvironment({ ...valid, NODE_ENV, CORS_ORIGIN });
+            assert.deepEqual(errors, []);
+            assert.equal(warnings.length, 1, "one warning, not two");
+            assert.match(warnings[0], /^NODE_ENV .*Secure/);
+        }
+        assert.deepEqual(load().checkEnvironment(production).warnings, []);
+    });
+
+    test("normal development and the worker get no cookie warning", () => {
+        const local = { ...valid, CORS_ORIGIN: "http://localhost:5173" };
+        assert.deepEqual(load().checkEnvironment(local).warnings, []);
+        const { warnings } = load().checkEnvironment({ ...valid, NODE_ENV: "" }, { api: false });
+        assert.deepEqual(warnings, []);
+    });
+
+    test("only production uses Secure cookies", () => {
+        const { usesSecureCookies } = load();
+        assert.equal(usesSecureCookies({ NODE_ENV: "production" }), true);
+        for (const NODE_ENV of ["development", "test", "", undefined]) {
+            assert.equal(usesSecureCookies({ NODE_ENV }), false);
+        }
     });
 
     test("the worker needs no API settings", () => {
@@ -103,6 +158,36 @@ describe("startup", () => {
             assert.doesNotMatch(child.getOutput(), /running on port|worker started|at Object/);
         });
     }
+
+    test("wrong time limits are listed together with other problems", async () => {
+        const wrong = {
+            ...valid, PORT: "0", DB_PORT: "abc",
+            SHUTDOWN_TIMEOUT_SECONDS: "soon", EMAIL_RECOVERY_WINDOW_MINUTES: "0"
+        };
+        const expected = {
+            "src/server.js": ["DB_PORT", "SHUTDOWN_TIMEOUT_SECONDS"],
+            "src/workers/monitor.worker.js": [
+                "DB_PORT", "SHUTDOWN_TIMEOUT_SECONDS", "EMAIL_RECOVERY_WINDOW_MINUTES"
+            ]
+        };
+        for (const [entry, names] of Object.entries(expected)) {
+            const child = startProcess(entry, wrong);
+            assert.equal(await child.waitForExit(), 1);
+            const output = child.getOutput();
+            assert.deepEqual([...output.matchAll(/^ {2}- (\w+)/gm)].map((match) => match[1]), names);
+            assert.doesNotMatch(output, /soon|running on port|worker started|\n {4}at /);
+        }
+    });
+
+    test("the API shows the cookie warning and still starts", async () => {
+        const child = startProcess("src/server.js", { ...valid, NODE_ENV: "", PORT: "0" });
+        try {
+            await child.waitForOutput(/running on port \d+/);
+            assert.match(child.getOutput(), /Warning: NODE_ENV is not set/);
+        } finally {
+            await child.kill();
+        }
+    });
 
     test("a port that is in use is reported", async () => {
         const first = startProcess("src/server.js", { ...valid, PORT: "0" });
