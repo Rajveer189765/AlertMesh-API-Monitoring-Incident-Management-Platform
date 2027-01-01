@@ -1,5 +1,45 @@
 const pool = require("../config/db");
+const { assertCanManage } = require("../utils/project-role");
 const { validateMonitorUrl } = require("../utils/url-validator");
+
+// Everything the API returns about a monitor. The claim columns are internal:
+// with a claim token, results could be saved in the name of a worker.
+const PUBLIC_COLUMNS = [
+    "id", "service_id", "name", "url", "method", "expected_status_code",
+    "timeout_ms", "interval_seconds", "failure_threshold", "recovery_threshold",
+    "enabled", "current_status", "consecutive_failures", "consecutive_successes",
+    "last_checked_at", "created_at", "updated_at"
+].map((column) => `m.${column}`).join(", ");
+
+const monitorNotFound = () => {
+    const error = new Error("Monitor not found");
+    error.statusCode = 404;
+    return error;
+};
+
+// Throws 404 for users outside the project and 403 for members.
+const assertCanManageMonitor = async (userId, monitorId) => {
+    const result = await pool.query(
+        `SELECT
+            CASE
+                WHEN p.owner_id = $1 THEN 'OWNER'
+                ELSE pm.role
+            END AS user_role
+         FROM monitors m
+         JOIN services s ON s.id = m.service_id
+         JOIN projects p ON p.id = s.project_id
+         LEFT JOIN project_members pm
+            ON pm.project_id = p.id
+            AND pm.user_id = $1
+         WHERE m.id = $2
+           AND (p.owner_id = $1 OR pm.user_id = $1)`,
+        [userId, monitorId]
+    );
+
+    if (result.rows.length === 0) throw monitorNotFound();
+
+    assertCanManage(result.rows[0].user_role, "monitors");
+};
 
 const PRIVATE_URL_MESSAGE =
     "This URL points to a private or reserved address, which cannot be monitored";
@@ -61,7 +101,7 @@ const createMonitor = async (userId, monitorData) => {
     await assertUrlAllowed(url);
 
     const result = await pool.query(
-        `INSERT INTO monitors (
+        `INSERT INTO monitors AS m (
             service_id,
             name,
             url,
@@ -73,7 +113,7 @@ const createMonitor = async (userId, monitorData) => {
             recovery_threshold
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-        RETURNING *`,
+        RETURNING ${PUBLIC_COLUMNS}`,
         [
             serviceId,
             name,
@@ -92,7 +132,7 @@ const createMonitor = async (userId, monitorData) => {
 
 const getMonitors = async (userId) => {
     const result = await pool.query(
-        `SELECT m.*
+        `SELECT ${PUBLIC_COLUMNS}
          FROM monitors m
          JOIN services s ON s.id = m.service_id
          JOIN projects p ON p.id = s.project_id
@@ -112,7 +152,7 @@ const getMonitors = async (userId) => {
 
 const getMonitorById = async (userId, monitorId) => {
     const result = await pool.query(
-        `SELECT m.*
+        `SELECT ${PUBLIC_COLUMNS}
          FROM monitors m
          JOIN services s ON s.id = m.service_id
          JOIN projects p ON p.id = s.project_id
@@ -129,11 +169,7 @@ const getMonitorById = async (userId, monitorId) => {
         [monitorId, userId]
     );
 
-    if (result.rows.length === 0) {
-        const error = new Error("Monitor not found");
-        error.statusCode = 404;
-        throw error;
-    }
+    if (result.rows.length === 0) throw monitorNotFound();
 
     return result.rows[0];
 };
@@ -151,29 +187,12 @@ const updateMonitor = async (userId, monitorId, monitorData) => {
         enabled
     } = monitorData;
 
-    const accessResult = await pool.query(
-        `SELECT m.id
-         FROM monitors m
-         JOIN services s ON s.id = m.service_id
-         JOIN projects p ON p.id = s.project_id
-         LEFT JOIN project_members pm
-            ON pm.project_id = p.id
-            AND pm.user_id = $1
-         WHERE m.id = $2
-           AND (p.owner_id = $1 OR pm.user_id = $1)`,
-        [userId, monitorId]
-    );
-
-    if (accessResult.rows.length === 0) {
-        const error = new Error("Monitor not found");
-        error.statusCode = 404;
-        throw error;
-    }
+    await assertCanManageMonitor(userId, monitorId);
 
     if (url !== undefined) await assertUrlAllowed(url);
 
     const result = await pool.query(
-        `UPDATE monitors
+        `UPDATE monitors m
          SET
             name = COALESCE($1, name),
             url = COALESCE($2, url),
@@ -186,7 +205,7 @@ const updateMonitor = async (userId, monitorId, monitorData) => {
             enabled = COALESCE($9, enabled),
             updated_at = NOW()
          WHERE id = $10
-         RETURNING *`,
+         RETURNING ${PUBLIC_COLUMNS}`,
         [
             name ?? null,
             url ?? null,
@@ -201,36 +220,26 @@ const updateMonitor = async (userId, monitorId, monitorData) => {
         ]
     );
 
+    // Deleted in the meantime.
+    if (result.rows.length === 0) throw monitorNotFound();
+
     return result.rows[0];
 };
 
-const deleteMonitor = async (userId, monitorId)=>{
-    const result=await pool.query(
+const deleteMonitor = async (userId, monitorId) => {
+    await assertCanManageMonitor(userId, monitorId);
+
+    const result = await pool.query(
         `DELETE FROM monitors m
-         USING services s, projects p
          WHERE m.id = $1
-           AND s.id = m.service_id
-           AND p.id = s.project_id
-           AND (
-               p.owner_id = $2
-               OR EXISTS (
-                   SELECT 1
-                   FROM project_members pm
-                   WHERE pm.project_id = p.id
-                     AND pm.user_id = $2
-               )
-           )
-         RETURNING m.*`,
-         [monitorId, userId]
+         RETURNING ${PUBLIC_COLUMNS}`,
+        [monitorId]
     );
 
-    if(result.rows.length===0){
-        const error = new Error("monitor not found");
-        error.statusCode=404;
-        throw error;
-    }
+    if (result.rows.length === 0) throw monitorNotFound();
+
     return result.rows[0];
-}
+};
 
 module.exports = {
     createMonitor,

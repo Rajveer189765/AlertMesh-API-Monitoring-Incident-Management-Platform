@@ -127,8 +127,8 @@ const update = async (req, res) => {
         });
 
     } catch (error) {
-        if (error.statusCode === 404) {
-            return res.status(404).json({
+        if (error.statusCode === 404 || error.statusCode === 403) {
+            return res.status(error.statusCode).json({
                 success: false,
                 message: error.message
             });
@@ -164,8 +164,8 @@ const remove=async(req, res)=>{
         });
 
     } catch(error){
-        if(error.statusCode===404){
-            return res.status(404).json({
+        if (error.statusCode === 404 || error.statusCode === 403){
+            return res.status(error.statusCode).json({
                 success: false,
                 message: error.message
             });

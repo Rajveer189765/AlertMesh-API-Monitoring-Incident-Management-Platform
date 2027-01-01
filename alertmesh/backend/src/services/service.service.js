@@ -1,5 +1,6 @@
 
 const pool = require("../config/db");
+const { assertCanManage } = require("../utils/project-role");
 
 // Check whether the user can access a project.
 const getProjectAccess = async (userId, projectId) => {
@@ -63,22 +64,11 @@ const getServiceAccess = async (userId, serviceId) => {
     return result.rows[0];
 };
 
-// Only owners and admins can modify services.
-const checkManagePermission = (userRole) => {
-    if (!["OWNER", "ADMIN"].includes(userRole)) {
-        const error = new Error(
-            "You do not have permission to modify services"
-        );
-        error.statusCode = 403;
-        throw error;
-    }
-};
-
 // Create a service inside a project.
 const createService = async (userId, projectId, serviceData) => {
     const access = await getProjectAccess(userId, projectId);
 
-    checkManagePermission(access.user_role);
+    assertCanManage(access.user_role, "services");
 
     const { name, description } = serviceData;
 
@@ -129,7 +119,7 @@ const getServiceById = async (userId, serviceId) => {
 const updateService = async (userId, serviceId, serviceData) => {
     const access = await getServiceAccess(userId, serviceId);
 
-    checkManagePermission(access.user_role);
+    assertCanManage(access.user_role, "services");
 
     const fields = [];
     const values = [];
@@ -165,7 +155,7 @@ const updateService = async (userId, serviceId, serviceData) => {
 const deleteService = async (userId, serviceId) => {
     const access = await getServiceAccess(userId, serviceId);
 
-    checkManagePermission(access.user_role);
+    assertCanManage(access.user_role, "services");
 
     const result = await pool.query(
         `DELETE FROM services
