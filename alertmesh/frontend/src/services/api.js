@@ -1,8 +1,7 @@
 
 import axios from "axios";
 
-const API_URL =
-    import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+import { API_URL, getAccessToken, getSession, refreshSession } from "./session";
 
 const api = axios.create({
     baseURL: API_URL,
@@ -12,16 +11,11 @@ const api = axios.create({
     }
 });
 
-let accessToken = null;
-let refreshPromise = null;
-
-export const setAccessToken = (token) => {
-    accessToken = token;
-};
-
-export const getAccessToken = () => accessToken;
-
 api.interceptors.request.use((config) => {
+    const accessToken = getAccessToken();
+
+    config._session = getSession();
+
     if (accessToken) {
         config.headers.Authorization = `Bearer ${accessToken}`;
     }
@@ -38,45 +32,24 @@ api.interceptors.response.use(
             error.response?.status !== 401 ||
             !originalRequest ||
             originalRequest._retry ||
-            originalRequest.url?.includes("/auth/login") ||
-            originalRequest.url?.includes("/auth/register") ||
-            originalRequest.url?.includes("/auth/refresh") ||
-            originalRequest.url?.includes("/auth/logout")
+            // The user signed out or in since then.
+            originalRequest._session !== getSession() ||
+            originalRequest.url?.includes("/auth/register")
         ) {
             return Promise.reject(error);
         }
 
         originalRequest._retry = true;
 
-        try {
-            if (!refreshPromise) {
-                refreshPromise = axios.post(
-                    `${API_URL}/auth/refresh`,
-                    {},
-                    { withCredentials: true }
-                )
-                .then((response) => {
-                    const newToken = response.data.accessToken;
-                    setAccessToken(newToken);
-                    return newToken;
-                })
-                .finally(() => {
-                    refreshPromise = null;
-                });
-            }
+        const accessToken = getAccessToken();
+        const isOldToken = accessToken &&
+            originalRequest.headers.Authorization !== `Bearer ${accessToken}`;
 
-            const newToken = await refreshPromise;
+        // With an old token, a refresh has already happened in the meantime.
+        if (!isOldToken) await refreshSession();
 
-            originalRequest.headers.Authorization = `Bearer ${newToken}`;
-
-            return api(originalRequest);
-
-        } catch (refreshError) {
-            setAccessToken(null);
-            window.dispatchEvent(new Event("auth:expired"));
-
-            return Promise.reject(refreshError);
-        }
+        // The request interceptor adds the new token.
+        return api(originalRequest);
     }
 );
 

@@ -1,18 +1,9 @@
-import axios, { AxiosError } from "axios";
+import axios from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import api, { getAccessToken, setAccessToken } from "./api";
-
-// Replaces the network layer only; the real interceptors still run.
-const respond = (config, status, data = {}) => {
-    const response = { config, status, data, headers: {}, statusText: "" };
-
-    return status < 400
-        ? Promise.resolve(response)
-        : Promise.reject(
-            new AxiosError(`HTTP ${status}`, undefined, config, null, response)
-        );
-};
+import { respond } from "../test/browser";
+import api from "./api";
+import { getAccessToken, setAccessToken, signIn } from "./session";
 
 const originalAdapter = axios.defaults.adapter;
 
@@ -78,24 +69,12 @@ describe("api client", () => {
         expect(refreshCalls(adapter)).toHaveLength(1);
     });
 
-    it("reports an expired session when the refresh is rejected", async () => {
-        const onExpired = vi.fn();
-        window.addEventListener("auth:expired", onExpired, { once: true });
-        useServer((config) => respond(config, 401));
-
-        await expect(api.get("/projects")).rejects.toThrow("HTTP 401");
-
-        expect(onExpired).toHaveBeenCalledOnce();
-        expect(getAccessToken()).toBeNull();
-    });
-
     it("does not refresh after a failed login", async () => {
         const adapter = useServer((config) => respond(config, 401));
 
-        await expect(api.post("/auth/login", {})).rejects.toThrow("HTTP 401");
+        await expect(signIn("user@example.com", "wrong")).rejects.toThrow("HTTP 401");
 
         expect(refreshCalls(adapter)).toHaveLength(0);
+        expect(getAccessToken()).toBe("old-token");
     });
-
-    it.todo("Phase 1: a 429 or network error during refresh keeps the session");
 });

@@ -16,9 +16,10 @@ import Settings from "./pages/Settings";
 import "./App.css";
 
 const PublicRoute = ({ children }) => {
-    const { isAuthenticated, loading } = useAuth();
+    const { isAuthenticated, loading, reconnecting } = useAuth();
 
-    if (loading) {
+    // Signing in stays possible while the old session cannot be restored.
+    if (loading && !reconnecting) {
         return <div className="loading-screen">Loading AlertMesh...</div>;
     }
 

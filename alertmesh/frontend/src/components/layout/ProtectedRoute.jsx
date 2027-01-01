@@ -3,13 +3,17 @@ import { Navigate, Outlet } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 
 const ProtectedRoute = () => {
-    const { isAuthenticated, loading } = useAuth();
+    const { isAuthenticated, loading, reconnecting } = useAuth();
 
     if (loading) {
         return (
             <div className="loading-screen">
                 <div className="loader"></div>
-                <p>Loading AlertMesh...</p>
+                <p>
+                    {reconnecting
+                        ? "Cannot reach AlertMesh. Trying again..."
+                        : "Loading AlertMesh..."}
+                </p>
             </div>
         );
     }
