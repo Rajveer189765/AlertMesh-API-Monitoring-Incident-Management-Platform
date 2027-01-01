@@ -67,7 +67,7 @@ async function startTestApp() {
         await database.drop();
     };
 
-    return { pool, request, stop };
+    return { baseUrl, pool, request, stop };
 }
 
 // Inserted directly: the register endpoint allows only 5 requests per hour.

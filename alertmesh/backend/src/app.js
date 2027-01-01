@@ -4,6 +4,7 @@ const cors = require("cors");
 const cookieParser = require("cookie-parser");
 
 const pool = require("./config/db");
+const { getCorsOrigins, getTrustProxy } = require("./config/env");
 
 const authRoutes = require("./routes/auth.routes");
 const monitorRoutes = require("./routes/monitor.routes");
@@ -14,8 +15,10 @@ const notificationRoutes = require("./routes/notification.routes");
 
 const app = express();
 
+app.set("trust proxy", getTrustProxy());
+
 app.use(cors({
-    origin: "http://localhost:5173",
+    origin: getCorsOrigins(),
     credentials: true
 }));
 

@@ -1,3 +1,8 @@
+// Before the imports below, because they read the settings.
+if (require.main === module) {
+    require("../config/env").requireValidEnvironment({ api: false });
+}
+
 const pool = require("../config/db");
 const {
     claimDueMonitors,

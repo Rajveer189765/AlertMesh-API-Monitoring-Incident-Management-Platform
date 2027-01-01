@@ -1,5 +1,7 @@
 require("dotenv").config();
 
+require("./config/env").requireValidEnvironment();
+
 const app = require("./app");
 const { exitOnSignals } = require("./utils/shutdown");
 

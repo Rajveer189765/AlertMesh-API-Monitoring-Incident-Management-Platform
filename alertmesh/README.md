@@ -12,6 +12,7 @@ members by email and in the app, and resolves the incident on recovery.
 | Database | PostgreSQL 18 |
 
 More detail: [architecture](docs/architecture.md) · [API](docs/api.md) ·
+[permissions](docs/permissions.md) ·
 [database schema](docs/database-schema.md) · [migrations](docs/migrations.md) ·
 [technical debt](docs/technical-debt.md)
 
@@ -51,8 +52,9 @@ Use three terminals:
 | Frontend | `frontend` | `npm run dev` | http://localhost:5173 |
 
 Without the worker the application works, but nothing is monitored. The API only
-accepts browser requests from `http://localhost:5173`, so the frontend must use
-that port.
+accepts browser requests from `CORS_ORIGIN`, by default `http://localhost:5173`.
+If a setting is missing or wrong, the API and the worker list the problems and
+do not start.
 
 `docker compose stop` stops the database and keeps its data.
 **`docker compose down -v` deletes the data.**
