@@ -23,7 +23,8 @@ the database. Every refresh replaces the token.
 
 ## Monitoring
 
-The worker repeats this loop, with a 5-second pause:
+The worker repeats this loop. It pauses for 5 seconds, unless the batch was full:
+then more monitors are probably due, and it continues at once.
 
 1. Claim up to 10 due monitors with `FOR UPDATE SKIP LOCKED`, a 2-minute lease
    and a random claim token. Several workers can run without overlapping.
@@ -57,9 +58,36 @@ A monitor has at most one active incident, which a unique index enforces. Every
 transaction that needs both locks the monitor first and then the incident.
 
 Automatic changes, their timeline event and their notification rows are saved in
-the same transaction as the check result. Emails are sent after it commits,
-once, without retries. The frontend asks for new in-app notifications every 30
-seconds.
+the same transaction as the check result. The frontend asks for new in-app
+notifications every 30 seconds.
+
+**Emails** are sent by the worker after that transaction commits, one at a time
+per worker. The worker also looks for pending emails when it starts and about
+once a minute, which finds those left behind by a crash.
+
+- The notification row stays locked while its email is sent, so two workers never
+  process it at the same time. If a worker dies, PostgreSQL drops the lock and the
+  email is still `PENDING`.
+- Delivery is **at least once**: if a worker dies after the mail server accepted an
+  email but before `SENT` was saved, the email is sent again. A duplicate is
+  preferred over a lost alert.
+- An email that is pending for `EMAIL_RECOVERY_WINDOW_MINUTES` (default 60) or
+  longer becomes `FAILED` with the reason "Expired". A missing or impossible
+  creation time also becomes `FAILED` and is logged.
+- An email that the mail server rejects, or that takes longer than 20 seconds,
+  becomes `FAILED`. It is not retried.
+
+## Shutdown
+
+On `SIGTERM` or `SIGINT` the API and the worker start nothing new and finish what
+is running, for at most `SHUTDOWN_TIMEOUT_SECONDS` (default 20). Then they close
+the database pool. Further signals are ignored. The exit code is 0 if everything
+was finished, otherwise 1.
+
+- **API:** refuses new connections and finishes running requests.
+- **Worker:** finishes its checks and the current email. At the deadline it
+  releases the claims it still holds, so another worker can check those monitors
+  at once. An unfinished email stays `PENDING`.
 
 ## Defined in the schema but not used yet
 
