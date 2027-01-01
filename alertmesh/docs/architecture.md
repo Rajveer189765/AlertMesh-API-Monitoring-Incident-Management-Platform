@@ -31,6 +31,12 @@ the database. Every refresh replaces the token.
   may have been faster.
 - Only a 401 from the refresh ends the session. After a network error, 429 or 500
   the session is kept, and a page that is loading tries again every 10 seconds.
+- All tabs share the cookie. If another tab signs in as a different user, the next
+  refresh returns that user's token. The tab compares the user IDs, drops the
+  token and shows the login page, so it never acts as someone else.
+- A refresh or login without an answer ends after 15 seconds, so that it cannot
+  block the other tabs. A late answer is ignored.
+- The cookie is `Secure` only if `NODE_ENV` is `production`.
 - Logout wins over a simultaneous refresh: the tab ignores the late answer, and
   the server also revokes the sessions that replaced the token
   (`auth_sessions.replaced_by`).
@@ -61,7 +67,9 @@ A result is discarded if the claim was lost or has expired, or if the monitor wa
 deleted, disabled, or had its URL, method, expected status or timeout edited
 during the check. If saving fails, the lease delays the next attempt.
 
-A check succeeds only if the status code equals the expected one.
+A check succeeds only if the status code equals the expected one. A code outside
+100-599 is a failed check with the error type `INVALID_STATUS`, stored without the
+code.
 
 ## Incidents and notifications
 
@@ -74,8 +82,12 @@ A check succeeds only if the status code equals the expected one.
 | Another `failure_threshold` failures without recovery | Same incident `OPEN` again, new notification |
 | Recovery after a manual resolve | Incident stays `RESOLVED`; a later outage opens a new one |
 
-A monitor has at most one active incident, which a unique index enforces. Every
-transaction that needs both locks the monitor first and then the incident.
+A monitor has at most one active incident, which a unique index enforces. Checks
+and manual changes that need both lock the monitor first and then the incident.
+
+Deleting a project does not follow that order. If a check opens an incident at the
+same moment, PostgreSQL can cancel one of the two: the deletion fails and can be
+repeated, or the check is repeated after its lease.
 
 Automatic changes, their timeline event and their notification rows are saved in
 the same transaction as the check result. The frontend asks for new in-app

@@ -56,6 +56,10 @@ accepts browser requests from `CORS_ORIGIN`, by default `http://localhost:5173`.
 If a setting is missing or wrong, the API and the worker list the problems and
 do not start.
 
+When you deploy, set `NODE_ENV=production`. Only then is the refresh cookie marked
+`Secure`. The API warns at startup if `NODE_ENV` is not set, or if it is not
+`production` although `CORS_ORIGIN` uses https.
+
 `docker compose stop` stops the database and keeps its data.
 **`docker compose down -v` deletes the data.**
 
@@ -76,8 +80,9 @@ Backend tests never read `backend/.env`. They create a temporary database per
 test file and refuse to start unless the configured database is local and its
 name ends in `_test`. To use another server, set `TEST_DATABASE_URL`.
 
-Tests marked `todo` describe known bugs that are planned for a later phase.
-Node prints their failures, but they do not fail the run.
+All tests must pass. None is skipped or marked `todo`. Known limitations are
+described in [architecture](docs/architecture.md) and
+[technical debt](docs/technical-debt.md).
 
 ## Secrets
 
