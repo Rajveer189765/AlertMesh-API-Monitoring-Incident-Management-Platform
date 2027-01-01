@@ -218,26 +218,28 @@ const Projects = () => {
                                             <FolderKanban size={22} />
                                         </div>
 
-                                        <div className="project-actions">
-                                            <button
-                                                title="Edit project"
-                                                onClick={() =>
-                                                    openEditForm(project)
-                                                }
-                                            >
-                                                <Pencil size={16} />
-                                            </button>
+                                        {project.user_role === "OWNER" && (
+                                            <div className="project-actions">
+                                                <button
+                                                    title="Edit project"
+                                                    onClick={() =>
+                                                        openEditForm(project)
+                                                    }
+                                                >
+                                                    <Pencil size={16} />
+                                                </button>
 
-                                            <button
-                                                title="Delete project"
-                                                className="delete-action"
-                                                onClick={() =>
-                                                    handleDelete(project)
-                                                }
-                                            >
-                                                <Trash2 size={16} />
-                                            </button>
-                                        </div>
+                                                <button
+                                                    title="Delete project"
+                                                    className="delete-action"
+                                                    onClick={() =>
+                                                        handleDelete(project)
+                                                    }
+                                                >
+                                                    <Trash2 size={16} />
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
 
                                     <h3>{project.name}</h3>
@@ -256,7 +258,7 @@ const Projects = () => {
 
                                     <div className="project-card-footer">
                                         <span>
-                                            {project.role || "MEMBER"}
+                                            {project.user_role}
                                         </span>
 
                                         <span>

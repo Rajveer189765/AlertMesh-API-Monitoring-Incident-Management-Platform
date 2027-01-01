@@ -370,6 +370,9 @@ const ProjectDetails = () => {
 
     // HELPERS
 
+    // Members can only view, and create monitors. The API enforces this too.
+    const canManage = ["OWNER", "ADMIN"].includes(project?.user_role);
+
     const getServiceMonitors = (serviceId) => {
         return monitors.filter(
             (monitor) => monitor.service_id === serviceId
@@ -473,13 +476,15 @@ const ProjectDetails = () => {
                                             {services.length} Services
                                         </div>
 
-                                        <button
-                                            className="add-service-button"
-                                            onClick={openCreateService}
-                                        >
-                                            <Plus size={17} />
-                                            Add Service
-                                        </button>
+                                        {canManage && (
+                                            <button
+                                                className="add-service-button"
+                                                onClick={openCreateService}
+                                            >
+                                                <Plus size={17} />
+                                                Add Service
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
 
@@ -496,7 +501,9 @@ const ProjectDetails = () => {
                                     <div className="services-empty-state">
                                         <Server size={38} />
                                         <h3>No services yet</h3>
-                                        <p>Create your first service to get started.</p>
+                                        {canManage && (
+                                            <p>Create your first service to get started.</p>
+                                        )}
                                     </div>
                                 ) : (
                                     <div className="services-grid">
@@ -524,32 +531,34 @@ const ProjectDetails = () => {
                                                         Created: {formatDate(service.created_at)}
                                                     </div>
 
-                                                    <div className="service-card-actions">
-                                                        <button
-                                                            className="service-edit-button"
-                                                            onClick={() =>
-                                                                openEditService(service)
-                                                            }
-                                                        >
-                                                            <Pencil size={14} />
-                                                            Edit
-                                                        </button>
+                                                    {canManage && (
+                                                        <div className="service-card-actions">
+                                                            <button
+                                                                className="service-edit-button"
+                                                                onClick={() =>
+                                                                    openEditService(service)
+                                                                }
+                                                            >
+                                                                <Pencil size={14} />
+                                                                Edit
+                                                            </button>
 
-                                                        <button
-                                                            className="service-delete-button"
-                                                            onClick={() =>
-                                                                handleDeleteService(service)
-                                                            }
-                                                            disabled={
-                                                                deletingServiceId === service.id
-                                                            }
-                                                        >
-                                                            {deletingServiceId === service.id
-                                                                ? <RefreshCw size={14} className="spin" />
-                                                                : <Trash2 size={14} />}
-                                                            Delete
-                                                        </button>
-                                                    </div>
+                                                            <button
+                                                                className="service-delete-button"
+                                                                onClick={() =>
+                                                                    handleDeleteService(service)
+                                                                }
+                                                                disabled={
+                                                                    deletingServiceId === service.id
+                                                                }
+                                                            >
+                                                                {deletingServiceId === service.id
+                                                                    ? <RefreshCw size={14} className="spin" />
+                                                                    : <Trash2 size={14} />}
+                                                                Delete
+                                                            </button>
+                                                        </div>
+                                                    )}
 
                                                     {/* MONITORS */}
 
@@ -621,53 +630,57 @@ const ProjectDetails = () => {
                                                                                 {monitor.current_status || "PENDING"}
                                                                             </span>
 
-                                                                            <button
-                                                                                className="monitor-action-button"
-                                                                                title="Edit monitor"
-                                                                                onClick={() =>
-                                                                                    openEditMonitor(monitor)
-                                                                                }
-                                                                            >
-                                                                                <Pencil size={14} />
-                                                                            </button>
+                                                                            {canManage && (
+                                                                                <>
+                                                                                    <button
+                                                                                        className="monitor-action-button"
+                                                                                        title="Edit monitor"
+                                                                                        onClick={() =>
+                                                                                            openEditMonitor(monitor)
+                                                                                        }
+                                                                                    >
+                                                                                        <Pencil size={14} />
+                                                                                    </button>
 
-                                                                            <button
-                                                                                className="monitor-action-button"
-                                                                                title={
-                                                                                    monitor.enabled
-                                                                                        ? "Disable monitor"
-                                                                                        : "Enable monitor"
-                                                                                }
-                                                                                onClick={() =>
-                                                                                    handleToggleMonitor(monitor)
-                                                                                }
-                                                                                disabled={
-                                                                                    togglingMonitorId === monitor.id
-                                                                                }
-                                                                            >
-                                                                                {togglingMonitorId === monitor.id ? (
-                                                                                    <RefreshCw size={14} className="spin" />
-                                                                                ) : (
-                                                                                    <Power size={14} />
-                                                                                )}
-                                                                            </button>
+                                                                                    <button
+                                                                                        className="monitor-action-button"
+                                                                                        title={
+                                                                                            monitor.enabled
+                                                                                                ? "Disable monitor"
+                                                                                                : "Enable monitor"
+                                                                                        }
+                                                                                        onClick={() =>
+                                                                                            handleToggleMonitor(monitor)
+                                                                                        }
+                                                                                        disabled={
+                                                                                            togglingMonitorId === monitor.id
+                                                                                        }
+                                                                                    >
+                                                                                        {togglingMonitorId === monitor.id ? (
+                                                                                            <RefreshCw size={14} className="spin" />
+                                                                                        ) : (
+                                                                                            <Power size={14} />
+                                                                                        )}
+                                                                                    </button>
 
-                                                                            <button
-                                                                                className="monitor-action-button monitor-delete-action"
-                                                                                title="Delete monitor"
-                                                                                onClick={() =>
-                                                                                    handleDeleteMonitor(monitor)
-                                                                                }
-                                                                                disabled={
-                                                                                    deletingMonitorId === monitor.id
-                                                                                }
-                                                                            >
-                                                                                {deletingMonitorId === monitor.id ? (
-                                                                                    <RefreshCw size={14} className="spin" />
-                                                                                ) : (
-                                                                                    <Trash2 size={14} />
-                                                                                )}
-                                                                            </button>
+                                                                                    <button
+                                                                                        className="monitor-action-button monitor-delete-action"
+                                                                                        title="Delete monitor"
+                                                                                        onClick={() =>
+                                                                                            handleDeleteMonitor(monitor)
+                                                                                        }
+                                                                                        disabled={
+                                                                                            deletingMonitorId === monitor.id
+                                                                                        }
+                                                                                    >
+                                                                                        {deletingMonitorId === monitor.id ? (
+                                                                                            <RefreshCw size={14} className="spin" />
+                                                                                        ) : (
+                                                                                            <Trash2 size={14} />
+                                                                                        )}
+                                                                                    </button>
+                                                                                </>
+                                                                            )}
                                                                         </div>
                                                                     </div>
                                                                 ))}
