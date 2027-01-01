@@ -4,7 +4,7 @@ const { performHealthCheck } = require("./health-check.service");
 const { saveMonitorCheck } = require("./monitor-check.service");
 const { completeMonitorClaim, lockMonitor } = require("./monitor-claim.service");
 const { updateMonitorStatus } = require("./monitor-status.service");
-const { processNotifications } = require("./notification.service");
+const { processPendingEmails } = require("./notification.service");
 
 // The settings that define the request. If one changed during the check, the
 // result says nothing about the monitor as it is now.
@@ -44,11 +44,7 @@ async function saveCheckResult(claimed, checkResult) {
 
     // Reached only after a confirmed commit, and outside the transaction:
     // email errors must not affect monitor status or incident creation.
-    if (outcome.notificationIds.length > 0) {
-        processNotifications(outcome.notificationIds).catch((error) => {
-            console.error("Notification processing error:", error);
-        });
-    }
+    if (outcome.notificationIds.length > 0) processPendingEmails();
 
     return outcome;
 }

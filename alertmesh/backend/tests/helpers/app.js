@@ -57,6 +57,8 @@ async function startTestApp() {
     };
 
     const stop = async () => {
+        await require("../../src/services/notification.service").stopEmails();
+
         await new Promise((resolve) => {
             server.close(resolve);
             server.closeAllConnections();

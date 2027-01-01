@@ -316,11 +316,14 @@ describe("database resilience", () => {
                  FOR EACH ROW EXECUTE FUNCTION reject_commit()`
             );
 
-            const queries = context.mock.method(pool, "query");
+            const notifications = require("../src/services/notification.service");
+            const queries = context.mock.method(require("pg").Client.prototype, "query");
             await assert.rejects(saveResult(pool, monitor.id, false), /commit rejected/);
 
+            // Waits for email processing, if it was started by mistake.
+            await notifications.stopEmails();
             const emailQueries = queries.mock.calls.filter((call) =>
-                /notifications/.test(call.arguments[0])
+                /FOR UPDATE OF n SKIP LOCKED/.test(call.arguments[0]?.text ?? call.arguments[0])
             );
             assert.equal(emailQueries.length, 0);
 
