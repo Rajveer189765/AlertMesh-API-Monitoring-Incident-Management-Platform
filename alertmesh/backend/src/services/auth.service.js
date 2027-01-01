@@ -146,13 +146,6 @@ const refreshAccessToken = async (refreshToken) => {
             throw new Error("Invalid refresh token");
         }
 
-        await client.query(
-            `UPDATE auth_sessions
-             SET revoked_at = NOW()
-             WHERE id = $1`,
-            [session.id]
-        );
-
         const newRefreshToken = crypto.randomBytes(64).toString("hex");
 
         const newRefreshTokenHash = crypto
@@ -164,11 +157,20 @@ const refreshAccessToken = async (refreshToken) => {
             Date.now() + 7 * 24 * 60 * 60 * 1000
         );
 
-        await client.query(
+        const replacement = await client.query(
             `INSERT INTO auth_sessions
                 (user_id, refresh_token_hash, expires_at)
-             VALUES ($1, $2, $3)`,
+             VALUES ($1, $2, $3)
+             RETURNING id`,
             [session.user_id, newRefreshTokenHash, expiresAt]
+        );
+
+        await client.query(
+            `UPDATE auth_sessions
+             SET revoked_at = NOW(),
+                 replaced_by = $2
+             WHERE id = $1`,
+            [session.id, replacement.rows[0].id]
         );
 
         if (!process.env.JWT_SECRET) {
@@ -199,13 +201,27 @@ const logoutUser = async (refreshToken) => {
         .update(refreshToken)
         .digest("hex");
 
-    await pool.query(
-        `UPDATE auth_sessions
-         SET revoked_at = NOW()
-         WHERE refresh_token_hash = $1
-           AND revoked_at IS NULL`,
+    const session = await pool.query(
+        "SELECT id FROM auth_sessions WHERE refresh_token_hash = $1",
         [refreshTokenHash]
     );
+
+    let id = session.rows[0]?.id;
+
+    // A simultaneous refresh may have replaced the token already, so the
+    // sessions that came after it are revoked too. The update waits for a
+    // running refresh and then sees its replacement.
+    while (id) {
+        const result = await pool.query(
+            `UPDATE auth_sessions
+             SET revoked_at = COALESCE(revoked_at, NOW())
+             WHERE id = $1
+             RETURNING replaced_by`,
+            [id]
+        );
+
+        id = result.rows[0]?.replaced_by;
+    }
 };
 
 
