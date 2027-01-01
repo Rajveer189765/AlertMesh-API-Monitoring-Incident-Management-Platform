@@ -50,18 +50,9 @@ async function updateMonitorStatus(client, monitor, checkSuccess) {
         monitor.current_status !== "DOWN" &&
         currentStatus === "DOWN"
     ) {
-        // const result = await createIncident(client, monitor);
-        // notificationIds.push(...result.notificationIds);
-        console.log("[DEBUG] Monitor transitioned to DOWN:", monitor.id);
-
         const result = await createIncident(client, monitor);
-        console.log("[NOTIFICATION DEBUG] createIncident result:", result);
-
-        console.log("[DEBUG] Incident creation result:", result);
 
         notificationIds.push(...result.notificationIds);
-
-        console.log("[DEBUG] Notification IDs:", notificationIds);
     }
 
     if (

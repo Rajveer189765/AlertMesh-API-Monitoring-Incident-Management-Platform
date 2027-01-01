@@ -8,7 +8,11 @@ Success: `{ "success": true, ... }`. Failure:
 
 All routes except health, register, login, refresh and logout need
 `Authorization: Bearer <access token>`. Resources that the user cannot access
-return 404, so their existence is not revealed.
+return 404, so their existence is not revealed. Members without the
+necessary role get a 403; see [permissions](permissions.md).
+
+An invalid ID, query or body returns 400, a body over 100 kB returns 413, and an
+unknown route returns 404. All of them use the failure format above.
 
 | Method and path | Purpose |
 |---|---|
@@ -23,7 +27,7 @@ return 404, so their existence is not revealed.
 | `GET`, `POST /projects/:projectId/services` | List, create (create: owner or admin) |
 | `GET`, `PATCH`, `DELETE /services/:serviceId` | Read, update, delete (changes: owner or admin) |
 | `GET`, `POST /monitors` | List, create |
-| `GET`, `PATCH`, `DELETE /monitors/:monitorId` | Read, update, delete |
+| `GET`, `PATCH`, `DELETE /monitors/:monitorId` | Read, update, delete (changes: owner or admin) |
 | `GET /monitors/:monitorId/checks?limit&offset` | Check history (limit 1-100, default 20) |
 | `GET /monitors/:monitorId/stats?period` | Uptime and response times (`24h`, `7d`, `30d`) |
 | `GET /monitors/:monitorId/chart?period` | Averages per hour, or per day for `30d` |

@@ -1,10 +1,12 @@
 const { z } = require("zod");
 
+const { text } = require("./common");
+
 // bcrypt ignores everything after this many bytes.
 const MAX_PASSWORD_BYTES = 72;
 
 const registerSchema = z.object({
-    name: z.string().trim().min(2).max(100),
+    name: text().min(2).max(100),
     email: z.string().trim().email().max(255).transform(
         (email) => email.toLowerCase()
     ),

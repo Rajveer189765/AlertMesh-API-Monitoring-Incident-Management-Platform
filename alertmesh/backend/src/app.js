@@ -5,6 +5,7 @@ const cookieParser = require("cookie-parser");
 
 const pool = require("./config/db");
 const { getCorsOrigins, getTrustProxy } = require("./config/env");
+const { handleError, handleNotFound } = require("./middleware/error.middleware");
 
 const authRoutes = require("./routes/auth.routes");
 const monitorRoutes = require("./routes/monitor.routes");
@@ -57,5 +58,8 @@ app.get("/api/health/db", async (req, res) => {
         });
     }
 });
+
+app.use(handleNotFound);
+app.use(handleError);
 
 module.exports = app;

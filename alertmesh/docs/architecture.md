@@ -15,7 +15,10 @@ and communicate only through the database.
 
 Requests pass through routes, controllers (validation and HTTP responses) and
 services (SQL and rules). Each service checks in SQL that the user owns the
-project or is a member of it.
+project or is a member of it, and then the [role](permissions.md).
+
+`config/env.js` checks all settings before the API or the worker starts.
+`middleware/error.middleware.js` answers whatever no controller handled.
 
 **Sessions:** a 15-minute JWT access token is held in browser memory. A 7-day
 refresh token is stored in an HTTP-only cookie, and only its SHA-256 hash is in

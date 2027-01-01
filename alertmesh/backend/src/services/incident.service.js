@@ -48,10 +48,6 @@ const createNotifications = async (
         [projectId, incidentId, title, message, channel, status]
     );
 
-    console.log(
-        `[NOTIFICATION] Created ${result.rows.length} ${channel} notification(s) for incident ${incidentId}`
-    );
-
     return result.rows.map((row) => row.id);
 };
 

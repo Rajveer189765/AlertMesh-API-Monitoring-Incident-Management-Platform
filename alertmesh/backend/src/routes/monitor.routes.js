@@ -1,6 +1,7 @@
 const express = require("express");
 
 const { authenticateToken } = require("../middleware/auth.middleware");
+const { validateId } = require("../middleware/validate-id.middleware");
 
 const {
     create,
@@ -20,6 +21,7 @@ const { getChart } = require("../controllers/monitor-chart.controller");
 const router = express.Router();
 
 router.use(authenticateToken);
+router.param("monitorId", validateId("monitor"));
 
 router.post("/", create);
 router.get("/", getAll);

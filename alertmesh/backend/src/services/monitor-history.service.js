@@ -45,7 +45,7 @@ const getMonitorStats = async (userId, monitorId, period) => {
         "30d": "30 days"
     };
 
-    const interval = periodIntervals[period];
+    const interval = Object.hasOwn(periodIntervals, period) && periodIntervals[period];
 
     if (!interval) {
         const error = new Error("Invalid period. Use 24h, 7d, or 30d.");
