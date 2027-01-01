@@ -25,7 +25,9 @@ const Login = () => {
         } catch (err) {
             setError(
                 err.response?.data?.message ||
-                "Unable to login. Please try again."
+                (err.code === "ECONNABORTED"
+                    ? "The server did not answer in time. Please try again."
+                    : "Unable to login. Please try again.")
             );
         } finally {
             setSubmitting(false);

@@ -35,6 +35,27 @@ export const installWebLocks = () => {
 
 export const removeWebLocks = () => delete navigator.locks;
 
+// Like the real adapters: after config.timeout the caller gets an error. The
+// server does not notice, so its late answer can still change the cookie.
+const withTimeout = (adapter) => (config) => {
+    const answer = adapter(config);
+    if (!config.timeout) return answer;
+
+    let timer;
+    const timeout = new Promise((_resolve, reject) => {
+        timer = setTimeout(() => reject(
+            new AxiosError("timeout exceeded", "ECONNABORTED", config)
+        ), config.timeout);
+    });
+    return Promise.race([answer, timeout]).finally(() => clearTimeout(timer));
+};
+
+// The part of an access token that the frontend reads. Not a valid signature.
+const createToken = (userId, number) =>
+    `header.${btoa(JSON.stringify({ userId, number })).replace(/=+$/, "")}.signature`;
+
+const NAMES = { "user-1": "Test User", "user-2": "Other User" };
+
 // A tab has its own copy of all modules, so nothing in memory is shared.
 export const openTab = async (adapter) => {
     vi.resetModules();
@@ -60,6 +81,11 @@ export const createServer = () => {
         rejectedRefreshes: 0,
         failWith: null,
         beforeRefreshAnswer: null,
+        beforeLoginAnswer: null,
+        // Whose session the valid refresh token belongs to.
+        userId: "user-1",
+        // The access tokens of all requests that were not about the session.
+        sentTokens: [],
         delay: 5
     };
     let count = 0;
@@ -68,11 +94,11 @@ export const createServer = () => {
     const signIn = () => {
         count += 1;
         server.valid = `refresh-${count}`;
-        server.accessToken = `access-${count}`;
+        server.accessToken = createToken(server.userId, count);
         return { refresh: server.valid, accessToken: server.accessToken };
     };
 
-    server.adapter = async (config) => {
+    server.adapter = withTimeout(async (config) => {
         const { url } = config;
 
         if (url.includes("/auth/refresh")) {
@@ -91,12 +117,14 @@ export const createServer = () => {
 
         if (url.includes("/auth/login")) {
             server.calls.login += 1;
+            const isOther = JSON.parse(config.data).email === "other@example.com";
+            server.userId = isOther ? "user-2" : "user-1";
+            const user = { id: server.userId, name: isOther ? NAMES["user-2"] : "New user" };
             const tokens = signIn();
             await wait();
+            await server.beforeLoginAnswer?.();
             server.cookie = tokens.refresh;
-            return respond(config, 200, {
-                accessToken: tokens.accessToken, user: { name: "New user" }
-            });
+            return respond(config, 200, { accessToken: tokens.accessToken, user });
         }
 
         if (url.includes("/auth/logout")) {
@@ -110,10 +138,11 @@ export const createServer = () => {
 
         await wait();
         const sent = config.headers.Authorization;
+        server.sentTokens.push(sent);
         return server.accessToken && sent === `Bearer ${server.accessToken}`
-            ? respond(config, 200, { user: { name: "Test User" } })
+            ? respond(config, 200, { user: { id: server.userId, name: NAMES[server.userId] } })
             : respond(config, 401);
-    };
+    });
 
     return server;
 };

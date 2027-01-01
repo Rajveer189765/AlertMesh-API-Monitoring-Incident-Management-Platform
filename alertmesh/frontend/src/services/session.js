@@ -8,16 +8,32 @@ export const API_URL =
 
 const LOCK_NAME = "alertmesh-auth";
 
-// A refresh without an answer must not hold the lock of all tabs forever.
-const REFRESH_TIMEOUT_MS = 15000;
+// A refresh or login without an answer must not hold the lock of all tabs
+// forever. The server may still handle the request: a late answer is ignored,
+// but its cookie could arrive. The next refresh then checks whose it is.
+const TIMEOUT_MS = 15000;
 
 let accessToken = null;
+
+// Whose access token this tab has. The cookie can change hands at any time,
+// because another tab may sign in as someone else.
+let userId = null;
 
 // Changes with every login and logout. Answers to requests from before that
 // change are ignored.
 let session = 0;
 let signedOut = false;
 let refreshing = null;
+
+// Only to compare users. The API verifies the token, this code does not.
+const readUserId = (token) => {
+    try {
+        const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+        return JSON.parse(atob(payload)).userId ?? null;
+    } catch {
+        return null;
+    }
+};
 
 const post = (path, data = {}, options = {}) => axios.post(
     `${API_URL}/auth/${path}`, data, { withCredentials: true, ...options }
@@ -35,23 +51,32 @@ export const endSession = () => {
     session += 1;
     signedOut = true;
     accessToken = null;
+    userId = null;
 };
+
+const expireSession = () => {
+    endSession();
+    window.dispatchEvent(new Event("auth:expired"));
+};
+
+let lastTask = Promise.resolve();
 
 // One tab at a time, because every refresh replaces the shared cookie.
 // Without Web Locks (old browsers, or HTTP on another host than localhost)
 // only this tab can be coordinated; see refreshWithoutLocks for the others.
-const withAuthLock = async (task) => {
+const withAuthLock = (task) => {
     if (navigator.locks) return navigator.locks.request(LOCK_NAME, task);
 
-    await refreshing?.catch(() => {});
-    return task();
+    const result = lastTask.then(task);
+    lastTask = result.catch(() => {});
+    return result;
 };
 
 const requestRefresh = async (startedIn) => {
     // Signed out while waiting for the lock.
     if (session !== startedIn) throw new Error("The session has ended");
 
-    const response = await post("refresh", {}, { timeout: REFRESH_TIMEOUT_MS });
+    const response = await post("refresh", {}, { timeout: TIMEOUT_MS });
     return response.data.accessToken;
 };
 
@@ -75,20 +100,28 @@ const refresh = async () => {
     const startedIn = session;
 
     try {
-        const token = navigator.locks
-            ? await withAuthLock(() => requestRefresh(startedIn))
-            : await refreshWithoutLocks(startedIn);
+        const request = navigator.locks ? requestRefresh : refreshWithoutLocks;
+        const token = await withAuthLock(() => request(startedIn));
 
         if (session !== startedIn) throw new Error("The session has ended");
 
+        const newUserId = readUserId(token);
+
+        // Before the token is used: this tab still shows the old user, and must
+        // not act as the new one. The session of the new user stays valid.
+        if (userId !== null && newUserId !== userId) {
+            expireSession();
+            throw new Error("The session now belongs to another user");
+        }
+
+        userId = newUserId;
         accessToken = token;
         return token;
     } catch (error) {
         // Only a 401 says that the session is over. After a network error, 429
         // or 500 it may still be valid.
         if (error.response?.status === 401 && session === startedIn) {
-            endSession();
-            window.dispatchEvent(new Event("auth:expired"));
+            expireSession();
         }
 
         throw error;
@@ -108,11 +141,12 @@ export const refreshSession = () => {
 
 // Waits for a running refresh, whose late cookie would replace the new one.
 export const signIn = (email, password) => withAuthLock(async () => {
-    const response = await post("login", { email, password });
+    const response = await post("login", { email, password }, { timeout: TIMEOUT_MS });
 
     session += 1;
     signedOut = false;
     accessToken = response.data.accessToken;
+    userId = readUserId(accessToken);
 
     return response.data.user;
 });

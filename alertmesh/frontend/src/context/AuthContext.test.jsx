@@ -115,6 +115,31 @@ describe("session restoration under React StrictMode", () => {
         expect(screen.getByText("Login page")).toBeTruthy();
     });
 
+    it("shows the login page when another tab signed in as someone else", async () => {
+        await loadPage();
+        await advance(100);
+        const { default: api } = await import("../services/api");
+
+        // The cookie and its session now belong to the other user.
+        server.userId = "user-2";
+        server.accessToken = "replaced";
+        let result;
+        await act(async () => {
+            const request = api.get("/projects").catch((error) => error);
+            await vi.advanceTimersByTimeAsync(100);
+            result = await request;
+        });
+
+        expect(result.message).toMatch("another user");
+        expect(screen.getByText("Login page")).toBeTruthy();
+
+        // A reload starts as the user who is signed in now.
+        cleanup();
+        await loadPage();
+        await advance(100);
+        expect(screen.getByText("Other User")).toBeTruthy();
+    });
+
     it("a logout that fails still ends the session in this tab", async () => {
         await loadPage();
         await advance(100);

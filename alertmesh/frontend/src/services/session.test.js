@@ -56,7 +56,7 @@ describe("within one tab", () => {
         const [tab] = await openTabs(1);
         await tab.refreshSession();
 
-        expect(tab.getAccessToken()).toBe("access-1");
+        expect(tab.getAccessToken()).toBe(server.accessToken);
         expect(write).not.toHaveBeenCalled();
     });
 });
@@ -187,5 +187,168 @@ describe.each([["with", true], ["without", false]])("logout %s Web Locks", (_nam
         expect((await login).name).toBe("New user");
         expect(server.cookie).toBe(server.valid);
         expect((await tab.api.get("/projects")).status).toBe(200);
+    });
+});
+
+// All tabs share the cookie, so a login in one tab changes whom the others get
+// when they refresh.
+describe.each([["with", true], ["without", false]])("account change %s Web Locks", (_name, locks) => {
+    beforeEach(() => {
+        if (locks) installWebLocks();
+    });
+
+    it.each([["after a logout", true], ["without a logout", false]])(
+        "%s: the tab of the old user signs out and never acts as the new one",
+        async (_case, logout) => {
+            const [first, second] = await openTabs(2);
+            await first.refreshSession();
+            await second.refreshSession();
+            const ownToken = second.getAccessToken();
+
+            if (logout) await first.signOut();
+            await first.signIn("other@example.com", "password");
+
+            await expect(second.api.get("/projects")).rejects.toThrow("another user");
+
+            expect(second.getAccessToken()).toBeNull();
+            expect(expired).toHaveBeenCalledOnce();
+            expect(server.sentTokens).toEqual([`Bearer ${ownToken}`]);
+
+            // Signed out for good, until someone signs in here.
+            const { refresh } = server.calls;
+            await expect(second.refreshSession()).rejects.toThrow();
+            expect(server.calls.refresh).toBe(refresh);
+
+            // The new user is not affected.
+            expect((await first.api.get("/projects")).data.user.name).toBe("Other User");
+            expect(expired).toHaveBeenCalledOnce();
+        }
+    );
+
+    it("the same user can sign out and in again without disturbing other tabs", async () => {
+        const [first, second] = await openTabs(2);
+        await first.refreshSession();
+        await second.refreshSession();
+
+        await first.signOut();
+        await first.signIn("user@example.com", "password");
+
+        expect((await second.api.get("/projects")).status).toBe(200);
+        expect(expired).not.toHaveBeenCalled();
+    });
+
+    it("the old tab can sign in again, as anyone", async () => {
+        const [first, second] = await openTabs(2);
+        await second.refreshSession();
+        await first.signIn("other@example.com", "password");
+        await expect(second.refreshSession()).rejects.toThrow("another user");
+
+        await second.signIn("other@example.com", "password");
+        await second.refreshSession();
+
+        expect((await second.api.get("/projects")).data.user.name).toBe("Other User");
+    });
+
+    it("a token that does not say whose it is ends the session", async () => {
+        const [tab] = await openTabs(1);
+        await tab.refreshSession();
+        const { adapter } = server;
+        const { default: axios } = await import("axios");
+        axios.defaults.adapter = async (config) => {
+            const response = await adapter(config);
+            return { ...response, data: { accessToken: "unreadable" } };
+        };
+
+        await expect(tab.refreshSession()).rejects.toThrow("another user");
+        expect(tab.getAccessToken()).toBeNull();
+    });
+});
+
+describe.each([["with", true], ["without", false]])("a login without an answer, %s Web Locks", (_name, locks) => {
+    let answer;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        if (locks) installWebLocks();
+        server.beforeLoginAnswer = () => new Promise((resolve) => { answer = resolve; });
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    const settle = async (promise, ms) => {
+        const result = promise.catch((error) => error);
+        await vi.advanceTimersByTimeAsync(ms);
+        return result;
+    };
+
+    it("ends after 15 seconds and lets the other tabs refresh", async () => {
+        const [first, second] = await openTabs(2);
+        const login = first.signIn("user@example.com", "password").catch((error) => error);
+        await vi.advanceTimersByTimeAsync(14000);
+
+        if (locks) {
+            second.refreshSession().catch(() => {});
+            await vi.advanceTimersByTimeAsync(100);
+            expect(server.calls.refresh, "waits for the login").toBe(0);
+        }
+
+        expect((await settle(login, 2000)).code).toBe("ECONNABORTED");
+        expect(first.getAccessToken()).toBeNull();
+
+        second.refreshSession().catch(() => {});
+        await vi.advanceTimersByTimeAsync(100);
+        expect(server.calls.refresh).toBeGreaterThan(0);
+    });
+
+    it("ignores the late answer, and a second login works", async () => {
+        const [tab] = await openTabs(1);
+        await settle(tab.signIn("user@example.com", "password"), 16000);
+
+        answer();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(tab.getAccessToken()).toBeNull();
+
+        server.beforeLoginAnswer = null;
+        const user = await settle(tab.signIn("user@example.com", "password"), 100);
+        expect(user.name).toBe("New user");
+        expect((await settle(tab.api.get("/projects"), 100)).status).toBe(200);
+    });
+
+    it("a late cookie of another user cannot take over a newer login", async () => {
+        const [tab] = await openTabs(1);
+        await settle(tab.signIn("other@example.com", "password"), 16000);
+        const lateAnswer = answer;
+
+        server.beforeLoginAnswer = null;
+        await settle(tab.signIn("user@example.com", "password"), 100);
+
+        // The browser stores the cookie of the first login after all.
+        server.userId = "user-2";
+        lateAnswer();
+        await vi.advanceTimersByTimeAsync(100);
+        server.valid = server.cookie;
+
+        const error = await settle(tab.refreshSession(), 100);
+        expect(error.message).toMatch("another user");
+        expect(tab.getAccessToken()).toBeNull();
+    });
+
+    it("a refresh in the same tab waits for the login", async () => {
+        const [tab] = await openTabs(1);
+        const login = tab.signIn("user@example.com", "password");
+        await vi.advanceTimersByTimeAsync(100);
+        const refresh = tab.refreshSession().catch((error) => error);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(server.calls.refresh).toBe(0);
+
+        answer();
+        await vi.advanceTimersByTimeAsync(100);
+
+        expect((await login).name).toBe("New user");
+        // It was asked for before the login, which has replaced the session.
+        expect(await refresh).toBeInstanceOf(Error);
+        expect(server.calls.refresh).toBe(0);
+        expect(tab.getAccessToken()).toBe(server.accessToken);
+        expect(expired).not.toHaveBeenCalled();
     });
 });
