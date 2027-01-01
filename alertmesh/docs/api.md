@@ -13,7 +13,7 @@ return 404, so their existence is not revealed.
 | Method and path | Purpose |
 |---|---|
 | `GET /health`, `GET /health/db` | API and database status |
-| `POST /auth/register` | Create an account (5 per hour per IP) |
+| `POST /auth/register` | Create an account; password of 8 characters to 72 bytes (5 per hour per IP) |
 | `POST /auth/login` | Sign in (5 per minute per IP, 10 per minute per account) |
 | `POST /auth/refresh` | New access token from the cookie (10 per minute per IP) |
 | `POST /auth/logout` | Revoke the session (10 per minute per IP) |

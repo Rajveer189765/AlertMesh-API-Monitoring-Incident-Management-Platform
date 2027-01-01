@@ -21,6 +21,23 @@ project or is a member of it.
 refresh token is stored in an HTTP-only cookie, and only its SHA-256 hash is in
 the database. Every refresh replaces the token.
 
+- `frontend/src/services/session.js` is the only place that refreshes. Callers in
+  one tab share a request, and a Web Lock lets only one tab refresh at a time.
+- Web Locks are missing in old browsers and on plain HTTP hosts other than
+  localhost. There, a tab that gets a 401 tries twice more, because another tab
+  may have been faster.
+- Only a 401 from the refresh ends the session. After a network error, 429 or 500
+  the session is kept, and a page that is loading tries again every 10 seconds.
+- Logout wins over a simultaneous refresh: the tab ignores the late answer, and
+  the server also revokes the sessions that replaced the token
+  (`auth_sessions.replaced_by`).
+
+**Passwords** are hashed with bcrypt, which ignores everything after 72 bytes.
+Registration therefore allows at most 72 UTF-8 bytes, and login rejects longer
+passwords. Accounts from before that limit (`users.allows_long_password`) can
+still sign in with a longer one. For them, the bytes after 72 cannot be checked,
+because they were never stored.
+
 ## Monitoring
 
 The worker repeats this loop. It pauses for 5 seconds, unless the batch was full:
